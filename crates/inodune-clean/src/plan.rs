@@ -19,6 +19,9 @@ use std::{
 const PLAN_TTL: Duration = Duration::from_secs(120);
 const PLAN_RULE_VERSION: &[u8] = b"inodune-cache-plan-v4";
 const MAX_PLAN_ITEMS: usize = 5000;
+/// Refused before anything moves: a journal that fills up would stop the
+/// cleanup half-way.
+const TOO_LARGE_FOR_JOURNAL: &str = "Arquivos demais para o registro de segurança de uma só limpeza. Selecione menos itens por vez; se for um item só, use o comando da própria ferramenta.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -173,6 +176,7 @@ impl PlanSession {
         let mut review_required = false;
         let mut total_files = 0usize;
         let mut total_path_bytes = 0usize;
+        let mut journal_bytes = 0u64;
         for id in requested_ids {
             if !seen_ids.insert(id.as_str()) {
                 continue;
@@ -192,23 +196,7 @@ impl PlanSession {
                     candidate.supported_action,
                     SupportedAction::CacheContents | SupportedAction::ReviewedCacheContents
                 )
-                && matches!(
-                    candidate.detector_id.as_str(),
-                    "python.pycache"
-                        | "thumbnails"
-                        | "cargo.fingerprint-json"
-                        | "terraform.provider-package"
-                        | "python.pytest-nodeids"
-                        | "rust.target"
-                        | "python.pip-cache"
-                        | "npm.cache"
-                        | "next.cache"
-                        | "python.mypy-cache"
-                        | "python.ruff-cache"
-                        | "trash.entry"
-                        | "node.modules"
-                        | "uv.cache"
-                );
+                && inodune_core::detectors::cleanable(&candidate.detector_id).is_some();
             if !approved {
                 return Err("O item está protegido ou ainda não tem uma ação aprovada.".into());
             }
@@ -270,23 +258,24 @@ impl PlanSession {
                     return Err("Manifesto sobrepõe exclusão protegida".into());
                 }
             }
+            if !target.manifest_is_contained() {
+                return Err("O manifesto contém um caminho fora do cache aprovado.".into());
+            }
             for (path, _) in &target.files {
                 total_path_bytes = total_path_bytes
                     .saturating_add(target.root.path().join(path).as_os_str().as_bytes().len());
                 if total_path_bytes > 32 * 1024 * 1024 {
                     return Err("Caminhos do plano excedem 32 MiB; reduza a seleção para manter relatório e journal limitados.".into());
                 }
-                validate_relative(path)?;
-                let leaf_target = target.files.len() == 1
-                    && path == &target.relative
-                    && rustix::fs::FileType::from_raw_mode(target.fingerprint.mode)
-                        == rustix::fs::FileType::RegularFile;
-                let inside = path.starts_with(&target.relative) && path != &target.relative;
-                let trashinfo = inodune_core::scan::paired_trashinfo(&target.relative)
-                    .is_some_and(|info| path == &info);
-                if !leaf_target && !inside && !trashinfo {
-                    return Err("O manifesto contém um caminho fora do cache aprovado.".into());
+                journal_bytes = journal_bytes.saturating_add(crate::storage::journal_cost(
+                    target.root.path(),
+                    path,
+                    action,
+                ));
+                if journal_bytes > crate::storage::JOURNAL_FILE_BUDGET {
+                    return Err(TOO_LARGE_FOR_JOURNAL.into());
                 }
+                validate_relative(path)?;
                 if path.to_str().is_none() || target.root.path().join(path).to_str().is_none() {
                     return Err(
                         "O manifesto contém um caminho não Unicode; item preservado.".into(),
@@ -672,6 +661,25 @@ mod tests {
             Action::Permanent
         )
         .is_err());
+    }
+
+    #[test]
+    fn a_plan_that_would_fill_the_journal_is_refused_before_it_starts() {
+        let fixture = Fixture::new();
+        let mut snapshot = (*fixture.snapshot).clone();
+        let id = snapshot.candidates[0].id.clone();
+        let target = snapshot.targets.get_mut(&id).unwrap();
+        let (folder, fingerprint) = (target.relative.clone(), target.files[0].1.clone());
+        // Fewer files and fewer path bytes than the plan allows, so only the
+        // journal budget can be the reason for the refusal.
+        let name = "n".repeat(200);
+        target.files = (0..90_000)
+            .map(|n| (folder.join(format!("{name}{n}")), fingerprint.clone()))
+            .collect();
+        let error = PlanSession::prepare(Arc::new(snapshot), &[id], Action::Permanent)
+            .err()
+            .unwrap();
+        assert_eq!(error, TOO_LARGE_FOR_JOURNAL);
     }
 
     #[test]

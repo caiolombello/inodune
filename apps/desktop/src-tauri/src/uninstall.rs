@@ -121,6 +121,7 @@ pub async fn uninstall_execute(
     app: tauri::AppHandle,
     state: tauri::State<'_, UninstallState>,
     plan_id: String,
+    locale: Option<crate::cleanup::PromptLocale>,
 ) -> Result<String, String> {
     let _active = state.reserve()?;
     let mut prepared = state
@@ -133,24 +134,31 @@ pub async fn uninstall_execute(
         return Err("ID de plano inválido".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
+        let english = matches!(locale, Some(crate::cleanup::PromptLocale::EnUs));
         let message = inodune_apps::presentation::confirmation_text(
             &prepared.view.details,
             prepared.view.steam_handoff,
+            english,
         );
         let accepted = app
             .dialog()
             .message(message)
-            .title("Confirmar desinstalação")
+            .title(if english {
+                "Confirm uninstall"
+            } else {
+                "Confirmar desinstalação"
+            })
             .kind(MessageDialogKind::Warning)
             // Distinct labels: OK maps to true, Cancel/close to false.
             .buttons(MessageDialogButtons::OkCancelCustom(
-                if prepared.view.steam_handoff {
-                    "Abrir no Steam"
-                } else {
-                    "Desinstalar"
+                match (prepared.view.steam_handoff, english) {
+                    (true, true) => "Open in Steam",
+                    (true, false) => "Abrir no Steam",
+                    (false, true) => "Uninstall",
+                    (false, false) => "Desinstalar",
                 }
                 .into(),
-                "Cancelar".into(),
+                if english { "Cancel" } else { "Cancelar" }.into(),
             ))
             .blocking_show();
         if !accepted {

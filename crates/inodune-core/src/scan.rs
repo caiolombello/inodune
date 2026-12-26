@@ -1,6 +1,9 @@
 //! Linux read-only discovery. All traversal is relative to a retained root descriptor.
 //! No fallback to path-based walking if openat2 containment is unavailable.
-use crate::{Candidate, Identity, Risk, SupportedAction};
+use crate::{
+    detectors::{self, Bases, Location},
+    Candidate, Identity, Risk, SupportedAction,
+};
 use rustix::{
     fd::{AsFd, BorrowedFd, OwnedFd},
     fs::{self, FileType, Mode, OFlags, RawDir, ResolveFlags, Stat},
@@ -84,15 +87,42 @@ fn xdg_cache_home() -> Option<PathBuf> {
                 .map(|p| PathBuf::from(p).join(".cache"))
         })
 }
-fn under_uv_cache(path: &Path) -> bool {
-    xdg_cache_home()
-        .map(|cache| path.starts_with(cache.join("uv")))
-        .unwrap_or(false)
+/// Default tool locations of this user; the cache folder is the same one used
+/// for thumbnails and pip.
+fn user_bases() -> Bases {
+    Bases {
+        cache: xdg_cache_home(),
+        ..Bases::from_env()
+    }
+}
+fn rebuild_hint(detector_id: &str) -> String {
+    detectors::detector(detector_id)
+        .map_or(detectors::UNKNOWN_COST, |d| d.rebuild_hint)
+        .into()
+}
+fn has_type(root: &ApprovedRoot, rel: &Path, kind: FileType) -> bool {
+    root.open_relative(rel, OFlags::PATH)
+        .and_then(|fd| fs::fstat(&fd))
+        .is_ok_and(|st| FileType::from_raw_mode(st.st_mode) == kind)
+}
+fn is_regular(root: &ApprovedRoot, rel: &Path) -> bool {
+    has_type(root, rel, FileType::RegularFile)
+}
+fn is_directory(root: &ApprovedRoot, rel: &Path) -> bool {
+    has_type(root, rel, FileType::Directory)
 }
 fn directory_has_pyvenv_cfg(root: &ApprovedRoot, rel: &Path) -> bool {
-    root.open_relative(&rel.join("pyvenv.cfg"), OFlags::PATH)
-        .and_then(|fd| fs::fstat(&fd))
-        .is_ok_and(|st| FileType::from_raw_mode(st.st_mode) == FileType::RegularFile)
+    is_regular(root, &rel.join("pyvenv.cfg"))
+}
+/// Project files that must stay unchanged from the scan to the cleanup.
+fn build_manifests(detector: &str) -> Option<&'static [&'static str]> {
+    if detector == "rust.target" {
+        return Some(&["Cargo.toml"]);
+    }
+    BUILD_OUTPUTS
+        .iter()
+        .find(|output| output.policy.detector == detector)
+        .map(|output| output.manifests)
 }
 #[cfg(test)]
 thread_local! {
@@ -549,6 +579,33 @@ pub struct ScannedTarget {
     pub preserved: Vec<PathBuf>,
     pub complete: bool,
 }
+impl ScannedTarget {
+    /// The target itself is one regular file, not a folder.
+    pub fn is_leaf(&self) -> bool {
+        FileType::from_raw_mode(self.fingerprint.mode) == FileType::RegularFile
+    }
+    /// Every manifest path belongs to the approved target. A folder covers its
+    /// descendants; a leaf covers only itself. Either may add the one
+    /// `.trashinfo` paired with it. The planner and the executor both ask here.
+    pub fn manifest_is_contained(&self) -> bool {
+        let record = paired_trashinfo(&self.relative);
+        let mut own = 0usize;
+        let mut records = 0usize;
+        for (path, _) in &self.files {
+            if record.as_ref() == Some(path) {
+                records += 1;
+            } else if self.is_leaf() {
+                if path != &self.relative {
+                    return false;
+                }
+                own += 1;
+            } else if !path.starts_with(&self.relative) || path == &self.relative {
+                return false;
+            }
+        }
+        records <= 1 && (!self.is_leaf() || own == 1)
+    }
+}
 #[derive(Clone)]
 pub struct ScanSnapshot {
     pub id: String,
@@ -596,6 +653,7 @@ pub(crate) fn scan_id() -> String {
         SEQUENCE.fetch_add(1, Ordering::Relaxed)
     )
 }
+#[derive(Clone)]
 struct CandidatePolicy<'a> {
     detector: &'a str,
     title: &'a str,
@@ -603,6 +661,61 @@ struct CandidatePolicy<'a> {
     risk: Risk,
     reason: &'a str,
 }
+/// What `measure` leaves in place instead of protecting the whole item.
+#[derive(Default)]
+struct Keep {
+    /// Credentials stay and the rest can go.
+    credentials: bool,
+    /// The known default location being measured, when there is one.
+    location: Option<&'static Location>,
+    /// Children that stay by rule of the location.
+    paths: Vec<PathBuf>,
+}
+/// Build folders are recognised by the project file beside them and by what the
+/// tool writes inside, never by the generic name alone.
+struct BuildOutput {
+    folder: &'static str,
+    manifests: &'static [&'static str],
+    /// At least one must exist inside.
+    written_by_tool: &'static [&'static str],
+    policy: CandidatePolicy<'static>,
+}
+const BUILD_OUTPUTS: [BuildOutput; 2] = [
+    BuildOutput {
+        folder: "target",
+        manifests: &["pom.xml"],
+        written_by_tool: &["classes", "test-classes", "maven-status", "maven-archiver"],
+        policy: CandidatePolicy {
+            detector: "maven.target",
+            title: "Saída de build do Maven",
+            category: "Desenvolvimento",
+            risk: Risk::Review,
+            reason: "target junto de pom.xml; pode conter pacotes finais e exige revisão.",
+        },
+    },
+    BuildOutput {
+        folder: "build",
+        manifests: &["build.gradle", "build.gradle.kts"],
+        written_by_tool: &["classes", "tmp", "intermediates"],
+        policy: CandidatePolicy {
+            detector: "gradle.build",
+            title: "Saída de build do Gradle",
+            category: "Desenvolvimento",
+            risk: Risk::Review,
+            reason: "build junto de build.gradle; pode conter pacotes finais e exige revisão.",
+        },
+    },
+];
+/// Their presence means the folder is source code that happens to be called
+/// `build` or `target`.
+const SOURCE_MARKERS: [&str; 6] = [
+    "src",
+    "pom.xml",
+    "build.gradle",
+    "build.gradle.kts",
+    "settings.gradle",
+    "settings.gradle.kts",
+];
 struct Walker<'a, F: FnMut(ScanProgress)> {
     out: ScanSnapshot,
     control: &'a ScanControl,
@@ -613,6 +726,7 @@ struct Walker<'a, F: FnMut(ScanProgress)> {
     identities: HashSet<(u64, u64)>,
     git_paths: HashSet<PathBuf>,
     validation_bytes_left: u64,
+    bases: Bases,
 }
 impl<F: FnMut(ScanProgress)> Walker<'_, F> {
     fn progress_event(&self, stage: &str) -> ScanProgress {
@@ -759,13 +873,10 @@ impl<F: FnMut(ScanProgress)> Walker<'_, F> {
             }
         }
     }
-    fn measure(
-        &mut self,
-        root: &ApprovedRoot,
-        rel: &Path,
-        partial_credentials: bool,
-    ) -> Measurement {
-        let mut preserved: Vec<PathBuf> = Vec::new();
+    fn measure(&mut self, root: &ApprovedRoot, rel: &Path, keep_rule: Keep) -> Measurement {
+        let partial_credentials = keep_rule.credentials;
+        let flat = keep_rule.location.is_some_and(|l| l.flat);
+        let mut preserved: Vec<PathBuf> = keep_rule.paths;
         let mut pending = vec![(rel.to_path_buf(), 0usize)];
         let mut logical = 0u64;
         let mut allocated = 0u64;
@@ -829,6 +940,7 @@ impl<F: FnMut(ScanProgress)> Walker<'_, F> {
                 let parent = path.parent().unwrap_or(rel);
                 let keep = if FileType::from_raw_mode(st.st_mode) == FileType::Directory
                     || parent == rel
+                    || flat
                 {
                     path.clone()
                 } else {
@@ -846,6 +958,13 @@ impl<F: FnMut(ScanProgress)> Walker<'_, F> {
                     n == ".git" || n == ".ssh" || n == ".gnupg" || protected_name(n)
                 })
             {
+                // Published packages carry such names (`.cursor`, `.git`). In a
+                // download cache they stay in place and the rest can go.
+                if keep_rule.location.is_some() && path != rel {
+                    preserved.push(path);
+                    self.count_skip("credential_preserved");
+                    continue;
+                }
                 note(&mut blocks, "credencial ou estado protegido");
                 complete = false;
                 continue;
@@ -914,6 +1033,7 @@ impl<F: FnMut(ScanProgress)> Walker<'_, F> {
                             "manifest_limit",
                             "Manifesto excede limite; item preservado.",
                         );
+                        note(&mut blocks, "mais de 100.000 arquivos");
                         complete = false;
                         break;
                     }
@@ -990,25 +1110,36 @@ impl<F: FnMut(ScanProgress)> Walker<'_, F> {
         let Some(st) = self.metadata(root, rel) else {
             return;
         };
-        let partial_credentials = matches!(
-            detector,
-            "npm.cache"
-                | "python.pip-cache"
-                | "rust.target"
-                | "node.modules"
-                | "next.cache"
-                | "python.mypy-cache"
-                | "python.ruff-cache"
-                | "uv.cache"
-        );
+        let rule = detectors::detector(detector);
+        let partial_credentials = rule.is_some_and(|d| d.keeps_credentials);
+        // A location counts only with its own detector: the items preserved
+        // inside it are measured as ordinary protected items.
+        let location = self
+            .bases
+            .at(&tidy_path(&root.path.join(rel)))
+            .filter(|l| l.detector == detector);
+        let kept_by_rule = location
+            .map(|l| self.kept_by_rule(root, rel, l))
+            .unwrap_or_default();
         let Measurement {
             logical,
             allocated,
             mut complete,
-            files,
+            mut files,
             blocks,
             preserved,
-        } = self.measure(root, rel, partial_credentials);
+        } = self.measure(
+            root,
+            rel,
+            Keep {
+                credentials: partial_credentials,
+                location,
+                paths: kept_by_rule.clone(),
+            },
+        );
+        if let Some(marker) = rule.and_then(|d| d.completion_marker) {
+            files.sort_by_key(|(path, _)| path.file_name().is_none_or(|name| name != marker));
+        }
         // Nothing left to clean (only empty folders and/or the preserved
         // credential subtree, e.g. after a cleanup): the item stays
         // non-cleanable exactly as before (complete = false below), but it is
@@ -1024,6 +1155,21 @@ impl<F: FnMut(ScanProgress)> Walker<'_, F> {
             if !self.allowed() {
                 complete = false;
                 break;
+            }
+            if let Some(location) = location.filter(|_| kept_by_rule.contains(keep)) {
+                self.inventory(
+                    root,
+                    keep,
+                    project,
+                    CandidatePolicy {
+                        detector: "protected.state",
+                        title: "Conteúdo preservado",
+                        category,
+                        risk: Risk::Protected,
+                        reason: location.keep_reason,
+                    },
+                );
+                continue;
             }
             self.candidate(root, keep, project, CandidatePolicy { detector: "protected.state", title: "Credencial / diretório preservado", category, risk: Risk::Protected, reason: "Contém credencial ou não pôde ser lido; o arquivo e a pasta dele ficam fora da limpeza." });
         }
@@ -1082,23 +1228,19 @@ impl<F: FnMut(ScanProgress)> Walker<'_, F> {
             complete = false;
         }
         let risk = if complete { risk } else { Risk::Protected };
-        let uv_managed = reason.contains("uv cache clean");
-        let rebuildable = matches!(
-            detector,
-            "python.pip-cache"
-                | "node.modules"
-                | "npm.cache"
-                | "next.cache"
-                | "python.mypy-cache"
-                | "python.ruff-cache"
-                | "rust.target"
-        );
+        let rebuildable = rule.is_some_and(|d| d.reviewable && d.keeps_credentials);
         let low_cache = complete && risk == Risk::Low && (py || thumbs);
 
         let mut witnesses = Vec::new();
-        if detector == "rust.target" {
-            let manifest = rel.parent().unwrap_or(Path::new(".")).join("Cargo.toml");
-            if let Some(st) = self.metadata(root, &manifest) {
+        if let Some(manifests) = build_manifests(detector) {
+            let parent = rel.parent().unwrap_or(Path::new("."));
+            let manifest = manifests
+                .iter()
+                .map(|name| parent.join(name))
+                .find(|path| root.lstat_relative(path).is_ok());
+            if let Some((manifest, st)) =
+                manifest.and_then(|path| self.metadata(root, &path).map(|st| (path, st)))
+            {
                 witnesses.push((manifest, Fingerprint::from_stat(&st)));
             } else {
                 complete = false;
@@ -1125,9 +1267,147 @@ impl<F: FnMut(ScanProgress)> Walker<'_, F> {
             selected_by_default:risk==Risk::Low,risk,logical_bytes:logical,allocated_bytes_estimate:Some(allocated),identity:Some(Identity{dev:st.st_dev,ino:st.st_ino,mtime_unix:st.st_mtime}),coverage_key:(ancestor_refusal.is_none() && coverage_complete && stable).then(||format!("{}:{}",st.st_dev,st.st_ino)),
             reason:if detector=="protected.state"{reason.into()}else if complete && !preserved.is_empty(){format!("{reason} {} fora da limpeza; somente o manifesto seguro vai para a Lixeira com revisão.",preserved_label(preserved.len()))}else if nothing_to_clean{if preserved.is_empty(){format!("{reason} Nada a limpar: restam só pastas vazias.")}else if preserved.len()==1{format!("{reason} Nada a limpar: resta 1 item protegido, que fica no lugar.")}else{format!("{reason} Nada a limpar: restam {} itens protegidos, que ficam no lugar.",preserved.len())}}else if let Some(why)=ancestor_refusal{format!("{reason} {why}")}else if complete{reason.into()}else if blocks.is_empty(){format!("{reason} Cobertura incompleta: protegido.")}else{format!("{reason} Cobertura incompleta ({}): protegido.", blocks.join(", "))},
             impact:if partial_credentials {"Somente os arquivos revisados do manifesto vão para a Lixeira; exclusões protegidas permanecem no lugar. Exclusão permanente exige escolha explícita.".into()}else if py||thumbs {"O aplicativo recriará o cache; a primeira abertura pode ser mais lenta.".into()}else if reviewed_cache{"Pode exigir reconstrução ou novo download. Só vai para a Lixeira se você marcar este item e confirmar o plano.".into()}else{"Pode conter dados de trabalho ou exigir reconstrução/download. Inventário não autoriza remoção.".into()},
-            rebuild_hint:if uv_managed{"use `uv cache clean`".into()}else if detector=="python.pip-cache" {"Equivalente oficial: pip cache purge (apenas informativo).".into()}else if detector=="npm.cache" {"Equivalente oficial: npm cache clean --force (apenas informativo).".into()}else if detector=="rust.target" {"Equivalente oficial: cargo clean (apenas informativo).".into()}else if rebuildable {"A ferramenta recria o cache; pode exigir download/recompilação.".into()}else if py {"Bytecode recriado ao importar o módulo.".into()}else if thumbs{"Miniaturas recriadas pelo aplicativo.".into()}else{"Custo não medido; revisão necessária.".into()},
+            rebuild_hint:rebuild_hint(detector),
             preserved:if partial_credentials{"Credenciais e diretórios excluídos permanecem no lugar; a raiz do cache nunca é removida inteira."}else{"Código, estado, configuração, credenciais, sessões e memória nunca entram em remoção genérica."}.into(),evidence:vec!["root-approved".into(),"openat2-no-symlinks-no-xdev".into(),if complete{"coverage-complete"}else if nothing_to_clean{"nothing-to-clean"}else{"coverage-incomplete"}.into()],activity:format!("mtime Unix {} (metadado; não comprova desuso)",st.st_mtime),supported_action:if low_cache{SupportedAction::CacheContents}else if reviewed_cache{SupportedAction::ReviewedCacheContents}else{SupportedAction::None},
         });
+    }
+    /// Children of a known location that stay whatever they contain.
+    fn kept_by_rule(
+        &mut self,
+        root: &ApprovedRoot,
+        rel: &Path,
+        location: &Location,
+    ) -> Vec<PathBuf> {
+        let mut kept: Vec<PathBuf> = location
+            .keep
+            .iter()
+            .map(|name| rel.join(name))
+            .filter(|path| root.lstat_relative(path).is_ok())
+            .collect();
+        if let Some(marker) = detectors::detector(location.detector)
+            .and_then(|d| d.completion_marker)
+            .filter(|_| location.only_marked)
+        {
+            // Read again by `measure`, which reports what cannot be listed.
+            for name in self.names(root, rel).unwrap_or_default() {
+                let path = rel.join(name);
+                if !is_regular(root, &path.join(marker)) {
+                    kept.push(path);
+                }
+            }
+        }
+        kept
+    }
+    /// Size of a cache that only its own tool may change. Reads metadata only:
+    /// no content, no manifest, no removal path, and nothing in it makes the
+    /// analysis of the other items incomplete.
+    fn inventory(
+        &mut self,
+        root: &ApprovedRoot,
+        rel: &Path,
+        project: &str,
+        policy: CandidatePolicy<'_>,
+    ) {
+        let Some(st) = self.metadata(root, rel) else {
+            return;
+        };
+        let (mut logical, mut allocated) = (0u64, 0u64);
+        let mut complete = true;
+        let mut pending = Vec::new();
+        if FileType::from_raw_mode(st.st_mode) == FileType::Directory {
+            pending.push((rel.to_path_buf(), 0usize));
+        } else {
+            logical = st.st_size.max(0) as u64;
+            allocated = (st.st_blocks.max(0) as u64).saturating_mul(512);
+        }
+        while let Some((dir, depth)) = pending.pop() {
+            if !self.allowed() {
+                complete = false;
+                break;
+            }
+            if depth > self.limits.max_depth {
+                complete = false;
+                continue;
+            }
+            let Some(names) = self.names(root, &dir) else {
+                complete = false;
+                continue;
+            };
+            for name in names {
+                let path = dir.join(name);
+                let Ok(st) = root.lstat_relative(&path) else {
+                    complete = false;
+                    continue;
+                };
+                match FileType::from_raw_mode(st.st_mode) {
+                    FileType::Directory => pending.push((path, depth + 1)),
+                    FileType::RegularFile if self.identities.insert((st.st_dev, st.st_ino)) => {
+                        logical = logical.saturating_add(st.st_size.max(0) as u64);
+                        allocated = allocated
+                            .saturating_add((st.st_blocks.max(0) as u64).saturating_mul(512));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let id = format!("{}-{}", self.out.id, self.out.candidates.len());
+        self.out.candidates.push(Candidate {
+            id,
+            title: policy.title.into(),
+            display_path: root.path.join(rel).to_string_lossy().into(),
+            detector_id: policy.detector.into(),
+            detector_version: "1".into(),
+            scope_id: root.display_path(),
+            category: policy.category.into(),
+            project: project.into(),
+            risk: Risk::Protected,
+            logical_bytes: logical,
+            allocated_bytes_estimate: Some(allocated),
+            identity: Some(Identity {
+                dev: st.st_dev,
+                ino: st.st_ino,
+                mtime_unix: st.st_mtime,
+            }),
+            coverage_key: complete.then(|| format!("{}:{}", st.st_dev, st.st_ino)),
+            selected_by_default: false,
+            reason: if complete {
+                policy.reason.into()
+            } else {
+                format!("{} O tamanho pode estar incompleto.", policy.reason)
+            },
+            impact: "O Inodune não apaga este item; a própria ferramenta sabe o que pode sair."
+                .into(),
+            rebuild_hint: rebuild_hint(policy.detector),
+            preserved: "Todo o conteúdo permanece no lugar.".into(),
+            evidence: vec!["root-approved".into(), "inventory-only".into()],
+            activity: format!("mtime Unix {} (metadado; não comprova desuso)", st.st_mtime),
+            supported_action: SupportedAction::None,
+        });
+    }
+    fn known_location(
+        &mut self,
+        root: &ApprovedRoot,
+        rel: &Path,
+        project: &str,
+        location: &Location,
+    ) {
+        let inventory_only = location.inventory_only();
+        let policy = CandidatePolicy {
+            detector: location.detector,
+            title: location.title,
+            category: location.category,
+            risk: if inventory_only {
+                Risk::Protected
+            } else {
+                Risk::Review
+            },
+            reason: location.reason,
+        };
+        if inventory_only {
+            self.inventory(root, rel, project, policy);
+        } else {
+            self.candidate(root, rel, project, policy);
+        }
     }
     fn build_subsets(
         &mut self,
@@ -1242,7 +1522,7 @@ impl<F: FnMut(ScanProgress)> Walker<'_, F> {
                     complete: true,
                 },
             );
-            self.out.candidates.push(Candidate{id,title:title.into(),display_path:root.path.join(&path).to_string_lossy().into(),detector_id:detector.into(),detector_version:"f3-v1".into(),scope_id:root.display_path(),category:"Desenvolvimento".into(),project:project.into(),risk:risk.clone(),logical_bytes:bytes,allocated_bytes_estimate:Some(allocated),identity:Some(Identity{dev:fp.dev,ino:fp.ino,mtime_unix:fp.mtime}),coverage_key:Some(format!("{}:{}",fp.dev,fp.ino)),selected_by_default:false,reason,impact:if providers{"A próxima inicialização Terraform poderá precisar baixar o provider novamente. Não executamos terraform init."}else{"Cargo pode reconstruir artefatos ao perder o metadado de fingerprint; custo não medido."}.into(),rebuild_hint:if providers{"Reinstalação pelo Terraform, conforme lockfile preservado; sem estimativa de tempo/rede."}else{"Cargo regenera metadados; uma recompilação pode ser necessária."}.into(),preserved:"Pastas, manifests, lockfiles, scripts, estado, configuração e conteúdo desconhecido permanecem.".into(),evidence,activity:"Revisão por item; idade não comprova desuso.".into(),supported_action:if risk==Risk::Review{SupportedAction::ReviewedCacheContents}else{SupportedAction::None}});
+            self.out.candidates.push(Candidate{id,title:title.into(),display_path:root.path.join(&path).to_string_lossy().into(),detector_id:detector.into(),detector_version:"f3-v1".into(),scope_id:root.display_path(),category:"Desenvolvimento".into(),project:project.into(),risk:risk.clone(),logical_bytes:bytes,allocated_bytes_estimate:Some(allocated),identity:Some(Identity{dev:fp.dev,ino:fp.ino,mtime_unix:fp.mtime}),coverage_key:Some(format!("{}:{}",fp.dev,fp.ino)),selected_by_default:false,reason,impact:if providers{"A próxima inicialização Terraform poderá precisar baixar o provider novamente. Não executamos terraform init."}else{"Cargo pode reconstruir artefatos ao perder o metadado de fingerprint; custo não medido."}.into(),rebuild_hint:rebuild_hint(detector),preserved:"Pastas, manifests, lockfiles, scripts, estado, configuração e conteúdo desconhecido permanecem.".into(),evidence,activity:"Revisão por item; idade não comprova desuso.".into(),supported_action:if risk==Risk::Review{SupportedAction::ReviewedCacheContents}else{SupportedAction::None}});
             if !providers {
                 if let Some(parent) = self.out.targets.get_mut(container_id) {
                     parent.files.retain(|(p, _)| p != &path);
@@ -1356,7 +1636,7 @@ impl<F: FnMut(ScanProgress)> Walker<'_, F> {
             selected_by_default: false,
             reason: decision.reason.into(),
             impact: decision.impact.into(),
-            rebuild_hint: "O pytest recria o índice ao rodar a suíte; --new-first não separa arquivos vistos até então.".into(),
+            rebuild_hint: rebuild_hint("python.pytest-nodeids"),
             preserved: "Código, histórico em v/cache/lastfailed, v/cache/stepwise e estado arbitrário de plugins permanecem protegidos.".into(),
             evidence: decision.evidence,
             activity: "Metadado mantido entre sessões; não comprova desuso.".into(),
@@ -1533,7 +1813,15 @@ impl<F: FnMut(ScanProgress)> Walker<'_, F> {
             let Ok(st) = root.lstat_relative(&entry) else {
                 continue;
             };
-            if st.st_uid != uid || FileType::from_raw_mode(st.st_mode) != FileType::Directory {
+            // Folders and loose files. A loose symlink frees nothing: it stays,
+            // counted as skipped instead of dropped in silence.
+            if st.st_uid != uid
+                || !matches!(
+                    FileType::from_raw_mode(st.st_mode),
+                    FileType::Directory | FileType::RegularFile
+                )
+            {
+                self.count_skip("trash_unsupported_entry");
                 continue;
             }
             let id = format!("{}-{}", self.out.id, self.out.candidates.len());
@@ -1571,7 +1859,7 @@ impl<F: FnMut(ScanProgress)> Walker<'_, F> {
                 selected_by_default: false,
                 reason: "Entrada da Lixeira do próprio usuário. Esvaziar apaga direto; credenciais e tfstate ficam de fora.".into(),
                 impact: "A exclusão da Lixeira é permanente e libera espaço.".into(),
-                rebuild_hint: "Não há reconstrução. Confira o resumo antes de confirmar.".into(),
+                rebuild_hint: rebuild_hint("trash.entry"),
                 preserved: "Credenciais, .env, tfstate, tfvars e itens de outro dono.".into(),
                 evidence: vec!["trash-owner-nofollow".into()],
                 activity: "Metadado; não comprova desuso.".into(),
@@ -1791,6 +2079,12 @@ impl<F: FnMut(ScanProgress)> Walker<'_, F> {
             .unwrap_or_default()
             .to_string_lossy()
             .into_owned();
+        // A root chosen inside a cache that only its tool may change does not
+        // turn its content into cleanable items.
+        if let Some(location) = self.bases.inside_inventory(root.path()) {
+            self.known_location(root, Path::new("."), &project, location);
+            return;
+        }
         let mut pending = vec![(PathBuf::from("."), 0usize, project)];
         while let Some((rel, depth, project)) = pending.pop() {
             if !self.allowed() {
@@ -1812,6 +2106,10 @@ impl<F: FnMut(ScanProgress)> Walker<'_, F> {
             let is_project = has("Cargo.toml")
                 || has("package.json")
                 || has("pyproject.toml")
+                || has("pom.xml")
+                || has("build.gradle")
+                || has("build.gradle.kts")
+                || has("go.mod")
                 || has(".git")
                 || names
                     .iter()
@@ -1888,6 +2186,10 @@ impl<F: FnMut(ScanProgress)> Walker<'_, F> {
                     self.scan_trash(root, &path);
                     continue;
                 }
+                if let Some(location) = self.bases.at(&tidy_path(&root.path.join(&path))) {
+                    self.known_location(root, &path, "Cache do usuário", location);
+                    continue;
+                }
                 if n == "node_modules" {
                     self.candidate(root,&path,&project,CandidatePolicy{detector:"node.modules",title:"Dependências Node",category:"Desenvolvimento",risk:Risk::Review,reason:"node_modules recriável pelo gerenciador do projeto. Fora da limpeza de 1 clique."});
                     if let Some(item) = self.out.candidates.last_mut() {
@@ -1933,14 +2235,23 @@ impl<F: FnMut(ScanProgress)> Walker<'_, F> {
                     } else {
                         ("python.pip-cache", "Cache pip")
                     };
-                    self.candidate(root,&path,&project,CandidatePolicy{detector,title,category:"Desenvolvimento",risk:Risk::Review,reason:"Cache recriável em localização reconhecida; exige revisão e confirmação. Uso não detectado."});
+                    // The home folder is not a project: these two belong to the user.
+                    let full = tidy_path(&root.path.join(&path));
+                    let of_user = detector == "python.pip-cache"
+                        || self
+                            .bases
+                            .home
+                            .as_ref()
+                            .is_some_and(|home| full == home.join(".npm/_cacache"));
+                    let project = if of_user {
+                        "Cache do usuário"
+                    } else {
+                        project.as_str()
+                    };
+                    self.candidate(root,&path,project,CandidatePolicy{detector,title,category:"Desenvolvimento",risk:Risk::Review,reason:"Cache recriável em localização reconhecida; exige revisão e confirmação. Uso não detectado."});
                     continue;
                 }
                 if n == "__pycache__" {
-                    if under_uv_cache(&root.path.join(&path)) {
-                        self.candidate(root,&path,&project,CandidatePolicy{detector:"python.pycache",title:"Bytecode Python do uv",category:"Desenvolvimento",risk:Risk::Protected,reason:"Cache gerenciado pelo uv. Não remova arquivo a arquivo; use `uv cache clean`."});
-                        continue;
-                    }
                     let source = names
                         .iter()
                         .any(|n| Path::new(n).extension().is_some_and(|e| e == "py"));
@@ -1963,6 +2274,20 @@ impl<F: FnMut(ScanProgress)> Walker<'_, F> {
                     if let Some(id) = self.out.candidates.last().map(|c| c.id.clone()) {
                         self.build_subsets(root, &id, &project, false);
                     }
+                    continue;
+                }
+                if let Some(output) = BUILD_OUTPUTS.iter().find(|output| {
+                    n == output.folder
+                        && output.manifests.iter().any(|name| has(name))
+                        && output
+                            .written_by_tool
+                            .iter()
+                            .any(|name| is_directory(root, &path.join(name)))
+                        && !SOURCE_MARKERS
+                            .iter()
+                            .any(|name| root.lstat_relative(&path.join(name)).is_ok())
+                }) {
+                    self.candidate(root, &path, &project, output.policy.clone());
                     continue;
                 }
                 if ((root.kind == ScopeKind::Thumbnails && rel == Path::new("."))
@@ -2435,7 +2760,26 @@ pub fn scan(
     limits: &ScanLimits,
     on_progress: impl FnMut(ScanProgress),
 ) -> Result<ScanSnapshot, String> {
-    scan_with_validation_budget(roots, control, limits, on_progress, 512 * 1024 * 1024)
+    scan_with_bases(roots, control, limits, user_bases(), on_progress)
+}
+
+/// Same scan with explicit base folders. Trusted callers only (fixtures): like
+/// `discover_from`, it is never reachable from the interface.
+pub fn scan_with_bases(
+    roots: &[ApprovedRoot],
+    control: &ScanControl,
+    limits: &ScanLimits,
+    bases: Bases,
+    on_progress: impl FnMut(ScanProgress),
+) -> Result<ScanSnapshot, String> {
+    scan_with_validation_budget(
+        roots,
+        control,
+        limits,
+        on_progress,
+        512 * 1024 * 1024,
+        bases,
+    )
 }
 
 fn scan_with_validation_budget(
@@ -2444,6 +2788,7 @@ fn scan_with_validation_budget(
     limits: &ScanLimits,
     on_progress: impl FnMut(ScanProgress),
     validation_budget: u64,
+    bases: Bases,
 ) -> Result<ScanSnapshot, String> {
     if limits.max_entries == 0
         || limits.max_entries > 1_000_000
@@ -2495,6 +2840,7 @@ fn scan_with_validation_budget(
         identities: HashSet::new(),
         git_paths: HashSet::new(),
         validation_bytes_left: validation_budget,
+        bases,
     };
     for root in roots {
         match root.volume() {
@@ -2563,6 +2909,7 @@ mod pytest_budget_tests {
             &ScanLimits::default(),
             |event| stages.push(event.stage),
             budget,
+            Bases::default(),
         )
         .unwrap();
 
@@ -2633,14 +2980,13 @@ mod uv_cache_tests {
             |_| {},
         )
         .unwrap();
-        let candidate = snapshot
-            .candidates
-            .iter()
-            .find(|c| c.detector_id == "python.pycache")
-            .unwrap();
+        // One item for the whole folder, never file by file.
+        assert_eq!(snapshot.candidates.len(), 1);
+        let candidate = &snapshot.candidates[0];
+        assert_eq!(candidate.detector_id, "uv.cache");
         assert_eq!(candidate.risk, Risk::Protected);
-        assert!(candidate.reason.contains("use `uv cache clean`"));
-        assert_eq!(candidate.rebuild_hint, "use `uv cache clean`");
+        assert!(candidate.rebuild_hint.contains("uv cache clean"));
+        assert!(snapshot.targets.is_empty());
         assert!(matches!(candidate.supported_action, SupportedAction::None));
     }
 }

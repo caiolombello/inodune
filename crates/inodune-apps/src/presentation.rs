@@ -110,60 +110,104 @@ pub fn describe(
         .collect()
 }
 
-fn detail_line(detail: &RemovalDetail) -> String {
-    let size = detail
-        .size_bytes
-        .map_or_else(|| "tamanho desconhecido".to_owned(), human_bytes);
+fn detail_line(detail: &RemovalDetail, english: bool) -> String {
+    let size = detail.size_bytes.map_or_else(
+        || {
+            if english {
+                "unknown size"
+            } else {
+                "tamanho desconhecido"
+            }
+            .to_owned()
+        },
+        |bytes| size_text(bytes, english),
+    );
     format!("  • {} {} · {size}", detail.name, detail.version)
 }
 
+fn size_text(bytes: u64, english: bool) -> String {
+    let text = human_bytes(bytes);
+    if english {
+        text.replace(',', ".")
+    } else {
+        text
+    }
+}
+
 /// Resumo usado no diálogo nativo e na CLI antes da confirmação.
-pub fn confirmation_text(details: &[RemovalDetail], steam: bool) -> String {
+pub fn confirmation_text(details: &[RemovalDetail], steam: bool, english: bool) -> String {
     if steam {
         let names = details
             .iter()
             .map(|d| format!("  • {}", d.name))
             .collect::<Vec<_>>()
             .join("\n");
-        return format!(
-            "Abrir a confirmação de desinstalação do Steam?\n\n{names}\n\nO Steam faz a remoção; o Inodune não confirma o resultado."
-        );
+        return if english {
+            format!("Open the Steam uninstall confirmation?\n\n{names}\n\nSteam does the removal; Inodune does not confirm the result.")
+        } else {
+            format!("Abrir a confirmação de desinstalação do Steam?\n\n{names}\n\nO Steam faz a remoção; o Inodune não confirma o resultado.")
+        };
     }
     let chosen: Vec<_> = details.iter().filter(|d| d.requested).collect();
     let deps: Vec<_> = details.iter().filter(|d| !d.requested).collect();
     let known: u64 = details.iter().filter_map(|d| d.size_bytes).sum();
     let unknown = details.iter().filter(|d| d.size_bytes.is_none()).count();
-    let mut size = human_bytes(known);
-    if unknown > 0 {
-        size.push_str(&format!(
-            " + {} sem tamanho",
-            plural(unknown, "pacote", "pacotes")
-        ));
-    }
-    let mut text = format!(
-        "Desinstalar {}{}? Total: {} · {} instalados.\n\n",
-        plural(chosen.len(), "programa", "programas"),
-        if deps.is_empty() {
-            String::new()
+    let packages = |count| {
+        if english {
+            plural(count, "package", "packages")
         } else {
-            format!(" e {}", plural(deps.len(), "dependência", "dependências"))
-        },
-        plural(details.len(), "pacote", "pacotes"),
-        size
-    );
-    text.push_str("Selecionados:\n");
+            plural(count, "pacote", "pacotes")
+        }
+    };
+    let total = packages(details.len());
+    let size = size_text(known, english);
+    let mut text = if english {
+        let deps = match deps.len() {
+            0 => String::new(),
+            n => format!(" and {}", plural(n, "dependency", "dependencies")),
+        };
+        let unsized_packages = match unknown {
+            0 => String::new(),
+            n => format!(" + {} of unknown size", packages(n)),
+        };
+        format!(
+            "Uninstall {}{deps}? Total: {total} · {size}{unsized_packages} installed.\n\nSelected:\n",
+            plural(chosen.len(), "app", "apps")
+        )
+    } else {
+        let deps = match deps.len() {
+            0 => String::new(),
+            n => format!(" e {}", plural(n, "dependência", "dependências")),
+        };
+        let unsized_packages = match unknown {
+            0 => String::new(),
+            n => format!(" + {} sem tamanho", packages(n)),
+        };
+        format!(
+            "Desinstalar {}{deps}? Total: {total} · {size}{unsized_packages} instalados.\n\nSelecionados:\n",
+            plural(chosen.len(), "programa", "programas")
+        )
+    };
     for d in &chosen {
-        text.push_str(&detail_line(d));
+        text.push_str(&detail_line(d, english));
         text.push('\n');
     }
     if !deps.is_empty() {
-        text.push_str("\nDependências que também serão removidas:\n");
+        text.push_str(if english {
+            "\nDependencies that will also be removed:\n"
+        } else {
+            "\nDependências que também serão removidas:\n"
+        });
         for d in &deps {
-            text.push_str(&detail_line(d));
+            text.push_str(&detail_line(d, english));
             text.push('\n');
         }
     }
-    text.push_str("\nSem autoremove nem purge. O sistema pode pedir sua senha (polkit).");
+    text.push_str(if english {
+        "\nNo autoremove or purge. The system may ask for your password (polkit)."
+    } else {
+        "\nSem autoremove nem purge. O sistema pode pedir sua senha (polkit)."
+    });
     text
 }
 
@@ -275,7 +319,17 @@ mod tests {
         assert!(details[0].requested);
         assert!(!details[1].requested);
         assert_eq!(details[1].size_bytes, None);
-        let text = confirmation_text(&details, false);
+        let english = confirmation_text(&details, false, true);
+        assert_eq!(
+            english.lines().next().unwrap(),
+            "Uninstall 1 app and 1 dependency? \
+             Total: 2 packages · 9 MiB + 1 package of unknown size installed."
+        );
+        assert!(english.contains("  • aisleriot-data 1:3.22.35-5 · unknown size"));
+        for word in ["Dependências", "Sem autoremove", "Selecionados"] {
+            assert!(!english.contains(word), "{english}");
+        }
+        let text = confirmation_text(&details, false, false);
         let first = text.lines().next().unwrap();
         assert_eq!(
             first,
