@@ -1,5 +1,9 @@
 # Política de risco
 
-`low`: apenas padrão positivamente validado, recriável, inativo e dentro de escopo. Pode ser sugerido após scan; nunca executa automaticamente. `review`: consentimento por item, custo de rebuild/download explicado, inicia desmarcado. `protected`: nenhuma ação; toda incerteza, estado, sessões, memória, mounts não aprovados e dados pessoais. Risco não é reduzido por idade.
+O scan atribui um de três riscos a cada item. O [registro de detectores](detectors.md) define o que cada detector pode propor; o risco só pode ficar mais restritivo a partir dali.
 
-Fase 0: todos os itens são sintéticos. Terraform, Git e IA são inventário protegido. Rust target é exemplo de revisão, sem autorização real. Thumbnails e Python são exemplos de baixo risco, sem detector implementado. Campos de identidade e bytes alocados são null. Ações são sempre `none`; a simulação de seleção é somente UX e não elegibilidade real. CLI exige `--demo`, não aceita roots ou apply. Duplicatas e cobertura sobreposta não resolvida impedem plano. Nenhum fallback silencioso de medição desconhecida para zero.
+- **`low` (seguro):** padrão validado, recriável e dentro do escopo. Pode entrar no lote de um clique. Nada é executado sem confirmação. Exceção: o que já está na Lixeira nunca vem marcado, porque só sai com exclusão permanente.
+- **`review` (revisar):** recriável, mas com custo de download, reconstrução ou estado local. Começa desmarcado e mostra o que se perde e como refazer.
+- **`protected` (protegido):** sem ação. Vale para toda incerteza: cobertura incompleta, formato desconhecido, estado, sessões, memória, credenciais, Git e dados pessoais.
+
+A idade de um arquivo nunca reduz o risco. Um valor não medido aparece como desconhecido, nunca como zero. Itens duplicados ou com cobertura sobreposta impedem o plano. A demonstração (`--demo`) usa só dados sintéticos e não executa ações.

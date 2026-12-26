@@ -11,3 +11,16 @@ Consulta local, separada de testes, revisão de código e aprovação de release
 | [RUSTSEC-2024-0370](https://rustsec.org/advisories/RUSTSEC-2024-0370.html), proc-macro-error 1.0.4 sem manutenção | Entradas inversas são `glib-macros` e `gtk3-macros`, de compilação. Sem substituto compatível direto no grafo atual. Risco de manutenção registrado separadamente; não é evidência de exploração no binário. |
 
 Repetir auditoria antes de qualquer publicação, revisar novos avisos e acompanhar uma cadeia Tauri/GTK suportada que remova os avisos. SPDX e SHA256SUMS são inventários/checksums locais, não assinatura nem prova de alcance de vulnerabilidades. CI remoto, auditoria humana e validação de produção não foram executados.
+
+## Reauditoria de 25/12/2026
+
+`cargo audit` com a base RustSec do dia: **zero vulnerabilidades e três avisos**. `npm audit`: zero, incluindo desenvolvimento; `npm audit signatures` sem falha. O texto acima fica como registro de 01/11/2026.
+
+| Advisory | Situação |
+| --- | --- |
+| [RUSTSEC-2026-0650](https://rustsec.org/advisories/RUSTSEC-2026-0650.html), `serde_json` | **Afeta a 0.1.14 publicada.** Um JSON pequeno lido na análise encerrava o app. Reproduzido com 1.0.154 e corrigido com 1.0.157; há teste de regressão. Só chega aos usuários com uma nova versão. |
+| RUSTSEC-2026-0543, `chrono` sem manutenção | Aberto. Sem falha explorável descrita. Trocar por `jiff` ou `time` é trabalho à parte. |
+| RUSTSEC-2024-0370, `proc-macro-error` sem manutenção | Aberto, só em compilação, preso à cadeia GTK 3. |
+| RUSTSEC-2024-0429, `glib` 0.18.5 | Aberto. A correção exige `glib` 0.20, incompatível com `gtk ^0.18`. |
+
+As dependências npm foram resolvidas só com versões publicadas até 18/12/2026, para não adotar pacotes com menos de uma semana.

@@ -8,13 +8,16 @@ Depois de `npm ci`, build do frontend e build de release compatível:
 
 ```sh
 npm run build
+CARGO_HOME="$PWD/.tools/cargo" cargo fetch --locked
 python3 scripts/build-linux.py
 python3 scripts/package-linux.py
 ```
 
+O `cargo fetch` baixa e extrai as crates de todas as plataformas. Sem ele, a geração do SBOM falha, porque roda sem rede e com o registro só para leitura.
+
 `build-linux.py` compila em container Debian 12 rootless e sem rede, usando a imagem builder local e cache de dependências somente para leitura. `package-linux.py` usa o bundler oficial do Tauri em outro container rootless, também sem rede. O bundler recebe cópias temporárias dos binários, porque ele anota o executável com metadados do formato do pacote. Ele não altera os binários de release no checkout.
 
-As dependências de runtime são verificadas pelo próprio bundler: Debian declara `libwebkit2gtk-4.1-0` e `libgtk-3-0`; RPM declara as capacidades `libwebkit2gtk-4.1.so.0()(64bit)` e `libgtk-3.so.0()(64bit)`. Não há scriptlets de instalação, atualização ou remoção. `target/packages/0.1.2/` contém os dois pacotes, um tarball para instalação no usuário, inventários SPDX 2.3 separados para Rust e frontend, e `SHA256SUMS` local.
+As dependências de runtime são verificadas pelo próprio bundler: Debian declara `libwebkit2gtk-4.1-0` e `libgtk-3-0`; RPM declara as capacidades `libwebkit2gtk-4.1.so.0()(64bit)` e `libgtk-3.so.0()(64bit)`. Não há scriptlets de instalação, atualização ou remoção. `target/packages/<versão>/` contém os dois pacotes, um tarball para instalação no usuário, inventários SPDX 2.3 separados para Rust e frontend, e `SHA256SUMS` local.
 
 Para uma primeira preparação, o build dos containers precisa de acesso aos repositórios oficiais de pacotes. A geração dos pacotes em si roda sem rede. O build não configura o Git global e não usa assinatura. `SHA256SUMS` ajuda a detectar corrupção local; sem assinatura ou publicação autenticada, não comprova autoria ou origem.
 

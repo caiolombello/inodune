@@ -1,5 +1,43 @@
 # Changelog
 
+## Não lançado
+
+### Segurança
+
+- **Encerramento por JSON malicioso (afeta a 0.1.14):** um arquivo JSON de cerca de 9 KB, lido na
+  análise, esgotava a pilha e encerrava o app. Nada era apagado. Corrigido com `serde_json` 1.0.157
+  ([RUSTSEC-2026-0650](https://rustsec.org/advisories/RUSTSEC-2026-0650.html)), com teste de regressão.
+- **Cache do uv saiu da limpeza:** a documentação do uv diz que nunca é seguro alterar o cache por
+  fora. Agora ele só aparece com o tamanho e o comando oficial.
+
+### Corrigido
+
+- **Limpeza recusada por causa da Lixeira:** itens que já estavam na Lixeira vinham marcados, e o
+  plano com destino Lixeira era recusado inteiro. Agora começam desmarcados e só saem com exclusão
+  permanente.
+- **Arquivo solto na Lixeira** pode ser removido, com o `.trashinfo` por último. Antes só pastas.
+- **Limpezas grandes:** um plano que não caberia no registro é recusado antes de começar, com o
+  motivo, em vez de parar no meio. Histórico cheio também é avisado antes.
+- **Interface em inglês:** textos vindos do backend e a confirmação de desinstalação apareciam em
+  português.
+- A barra de seleção não cobre mais a lista nas páginas sem nada selecionável, e o lote seguro fica
+  desativado quando está vazio.
+- O link para o catálogo interno de componentes não aparece mais no app publicado.
+
+### Adicionado
+
+- **Mais caches, com revisão item a item:** Cargo, Go, Yarn clássico, Composer, Playwright, Firefox,
+  Chrome e Chromium, além de `target` do Maven e `build` do Gradle.
+- **Mais espaço explicado, sem remoção:** módulos Go, pnpm, Bun, Gradle, Maven, pre-commit, Hugging
+  Face e JetBrains, com o comando oficial quando existe. Ver [detectores](docs/detectors.md).
+
+### Alterado
+
+- Scanner, plano, executor, CLI e desktop leem as permissões de um registro único
+  ([ADR 0004](docs/adr/0004-detector-registry.md)).
+- README e documento de arquitetura reescritos; dependências atualizadas.
+- Desenvolvimento exige Node 22.13 ou 24 em diante, por causa do ESLint 10.
+
 ## 0.1.14
 
 Polimento visual e de UX, com revisão independente (GPT-6.1 Terra no visual, GPT-6.1 Sol no

@@ -1,49 +1,64 @@
 # Arquitetura
 
-Estado atual: Fases 0–4 implementadas conservadoramente. As seções da F0 abaixo são histórico; as evoluções e o protocolo de limpeza definem os boundaries atuais.
+O Inodune é um workspace Rust com um app desktop Tauri 2. O backend decide e executa; a interface só mostra e pede. As decisões estão nos [ADRs](adr/).
 
-## Stack e módulos
+## Módulos
 
-Rust workspace com `inodune-core` (contratos, política conservadora e validação de planos), `inodune-clean` (dry-run puro, sem FS) e `inodune-cli` (demonstração explícita). `apps/desktop` usa Svelte 5, TypeScript estrito, Vite e CSS tokens. `src-tauri` integra o mesmo core; nenhum plugin FS, shell, opener ou rede. Fonte system-ui local, sem download de fontes. Decisão: [ADR 0001](adr/0001-stack.md).
+| Módulo | Responsabilidade |
+| --- | --- |
+| `inodune-core` | Descoberta, análise somente leitura, [registro de detectores](adr/0004-detector-registry.md), Git em sandbox, credenciais, risco |
+| `inodune-clean` | Planos efêmeros, executor por descritores, Lixeira, journal, histórico e diagnósticos |
+| `inodune-apps` | Inventário de programas (pacotes, Flatpak, Snap, Steam) e desinstalação com prévia |
+| `inodune-cli` | Os mesmos `core` e `clean` no terminal |
+| `apps/desktop/src-tauri` | Comandos tipados, diálogos nativos e proteções persistidas |
+| `apps/desktop/src` | Interface Svelte 5, TypeScript estrito e tokens CSS |
 
-O frontend é não confiável. Na Fase 0 ele só interpreta um corpus JSON compartilhado com Rust e mantém seleção em memória. Nenhum caminho vira argumento de exclusão. O Tauri não registra comandos invoke de aplicação, tem capability sem permissões e CSP restritiva. Não há persistência de paths, conteúdo, histórico, conta ou telemetria. Preferências visuais só persistem no armazenamento local do renderer.
+O desktop fica fora de `default-members` porque exige bibliotecas nativas. Verifique-o com `-p inodune-desktop`.
 
-## Contratos e transição futura
+## Fronteira de confiança
 
-Tipos serializáveis: Detector, Candidate, ApprovedScope, Plan, Risk, ItemOutcome, Report e ScanEvent. Bytes físicos desconhecidos e metadata inexistente usam Option/null, nunca zero como prova. Um plano da Fase 0 tem modo `simulation`, IDs conferidos contra inventário confiável, sem paths fornecidos pela UI. Ainda não é autorização de execução nem plano seguro para FS real.
+A interface é não confiável.
 
-Fase 1: scanner Rust ancorado em root explícita e dirfd, eventos assíncronos limitados/canceláveis, GUI/CLI usando mesma implementação e DTOs gerados/checados. Fase 2: planos efêmeros internos com expiração, seleção vinculada à confirmação, revalidação contínua e resultados por item. Não estender o dry-run sintético para deleção.
+- Só IDs opacos cruzam o IPC: escopo, análise, candidato e plano com hash. Nenhum caminho vindo da interface autoriza exclusão.
+- A lista de comandos é fechada, com permissões por comando. Não há API genérica de arquivos, shell ou rede, e a CSP bloqueia origens externas.
+- A resposta também é conferida: `validateScanResult` recusa um resultado fora do contrato antes de mostrá-lo ([ADR 0002](adr/0002-ipc-contract-guard.md)).
+- A confirmação final é um diálogo nativo aberto pelo backend.
 
-## Verificação
+A área privada não isola o app de outro processo do mesmo usuário. Ver [ameaças](threat-model.md).
 
-Testes Rust de política e plano, contratos do corpus JSON, testes frontend de seleção/deduplicação, E2E de navegação, cancelamento, consentimento e falhas. Nenhum teste lê HOME como alvo. Ver comandos e limites no README e checklist.
+## Do scan ao relatório
 
-Fontes consultadas em 31/10/2026: [Svelte 5 runes](https://svelte.dev/docs/svelte/$state), [derived](https://svelte.dev/docs/svelte/$derived), [Vite](https://vite.dev/guide/), [Tauri/Vite](https://v2.tauri.app/start/frontend/vite/), [capabilities](https://v2.tauri.app/security/capabilities/), [permissions](https://v2.tauri.app/security/permissions/). Versões resolvidas devem constar nos lockfiles. Nenhuma regra de detector real é declarada validada nesta fase.
+1. **Descoberta.** `discovery` lê `/proc/self/mountinfo` e percorre diretórios estruturais por descritores. Encontra a home, árvores do usuário e volumes locais. `/` nunca vira raiz de limpeza.
+2. **Análise.** Cada raiz fica retida por descritor, com `openat2` sem links nem troca de mount. O detector propõe; a política só pode tornar o risco mais restritivo. Cobertura incompleta é declarada.
+3. **Plano.** `PlanSession` guarda testemunhas de cada arquivo, vale 120 segundos e é consumido uma vez. Limites: 5 mil itens, 100 mil arquivos, 32 MiB de caminhos e o orçamento do journal. Exceder recusa o plano antes de qualquer alteração.
+4. **Execução.** Cada arquivo é capturado em área privada, comparado de novo e só então removido ou enviado à Lixeira. Arquivos alterados são preservados. Ver [protocolo de limpeza](cleanup-protocol.md).
+5. **Relatório.** O journal registra intenção e resultado. Sem encerramento confirmado, o estado é `UNKNOWN`; não há replay nem restauração automática.
 
-## Evolução F1–F3
+Uma análise automática parcial ainda pode gerar plano para itens com manifesto completo, e a confirmação nativa avisa o que ficou sem examinar. Uma análise cancelada nunca gera plano.
 
-O texto da F0 acima preserva as decisões iniciais. O desktop atual tem comandos tipados limitados a scopes por picker, scan, planos opacos e controle/relatório de execução; sem API genérica de filesystem/shell. `scan` usa descritores Linux e agora `git`, `cache_rules`, `terraform` implementam regras conservadoras. `inodune-clean` guarda a autoridade do plano efêmero e opera folhas capturadas em área privada; renderer só recebe views. Histórico/journals privados locais guardam paths e resultados, sem conteúdos ou upload. Scopes/seleção continuam em memória. [Protocolo F2](cleanup-protocol.md) e [regras F3](f3-detector-policy.md) descrevem as fronteiras e riscos residuais atuais.
+Uma trava curta serializa mudança de escopo, criação de plano e reserva de execução. Mudar escopos, exclusões ou proteções invalida análises e planos anteriores.
 
+## O que fica gravado
 
-## Evolução F4
+| Dado | Local |
+| --- | --- |
+| Journals e relatórios: caminhos e resultados, sem conteúdo | `XDG_STATE_HOME/inodune/reports` |
+| Proteções, exclusões e revogações | `XDG_CONFIG_HOME/inodune/protection-v1.json` |
+| Falhas do app: versão, horário, arquivo de código e linha | `XDG_STATE_HOME/inodune/crashes` |
+| Idioma, tema, movimento e som | armazenamento local da interface |
 
-`ApprovedRoot` carrega exclusões relativas imutáveis. O walker as verifica antes de abrir metadados; detectores de contêiner com exclusão interna não concedem limpeza. Git externo é bloqueado conservadoramente em escopos com exclusões. Configuração de escopo, criação de scan/plano e reserva de execução compartilham uma trava curta; nenhum guard fica durante diálogo nativo. Mudar/remover/aprovar novamente uma raiz revoga snapshots e planos. A UI também descarta seleção e resultados.
+Todo JSON lido do disco é dado, nunca autoridade: tem limite de tamanho, versão, dono e permissão conferidos. O histórico não é podado sozinho; ao encher (200 arquivos ou 128 MiB), o app recusa novas limpezas e diz o que mover.
 
-`inodune-clean::history` lê somente relatórios privados do namespace gerado. JSON persistido é dado de apresentação, nunca `PlanSession`/`AuthorizedPlan`. I/O de histórico/exportação roda fora da thread de UI. Exportação escolhe destino no diálogo Rust, cria 0600 e publica com rename NOREPLACE; não substitui arquivos existentes. Planos limitam folhas/paths; journals/histórico têm limites antes de mutação, sem poda automática. `diagnostics` guarda somente marcadores de panic Rust (versão, timestamp, basename de código e linha), sem payload, dados inspecionados ou uploads. Falhas de subprocessos nativos não estão cobertas pelo hook Rust.
+Nenhuma prova de exclusão é guardada entre análises. Isso custa tempo a cada scan, mas evita agir sobre um estado antigo.
 
-O catálogo explícito PT-BR/EN-US afeta apresentação, não IDs, paths ou nomes de projetos do usuário. Preferências do renderer não concedem acesso a arquivos. Svelte `$derived` memoiza listas/agrupamentos/simulador por dependência; o scanner sempre reconstrói metadados e witnesses. Cache persistente de prova de exclusão não foi habilitado. Essa alternativa sacrifica aceleração entre scans para não reutilizar autoridade obsoleta.
+## Leitura sem efeito colateral
 
-Builds de produção não incluem `fixture-tests`, que falha em release. O builder Debian 12 rootless usa cache Cargo read-only e rede desligada na compilação; o packager copia os binários antes de o Tauri inserir metadados. Pacotes e tarball incluem CLI/GUI e não executam serviços ou scriptlets. SPDX representa os grafos resolvidos, não atestação criptográfica ou análise de alcance de cada dependência.
+Arquivos e pastas do usuário são abertos com `O_NOATIME`. Em diretórios estruturais do root o kernel não permite isso a um usuário comum, então o `atime` deles pode mudar na descoberta. Conteúdo e permissões nunca mudam.
 
-Referências F4 verificadas em 01/11/2026: [Tauri dialog](https://v2.tauri.app/plugin/dialog/) / fonte instalada 2.8.4; [Tauri DEB](https://v2.tauri.app/distribute/debian/) e [RPM](https://v2.tauri.app/distribute/rpm/); [problemas gráficos/Xvfb](https://v2.tauri.app/develop/debug/linux-graphics/); [Desktop Entry Exec](https://specifications.freedesktop.org/desktop-entry/latest/exec-variables.html) e [TryExec](https://specifications.freedesktop.org/desktop-entry/latest/recognized-keys.html). A política fail-closed permanece quando recursos oficiais não estão disponíveis.
+## Build e pacotes
 
+A feature `fixture-tests` cria raízes temporárias para testes e não compila em release. Os binários saem de um container Debian 12 sem rede; ver [pacotes Linux](packaging-linux.md). O catálogo de componentes só existe na demonstração.
 
-## Análise automática — pedido do usuário de 01/11/2026
+## Fontes
 
-O usuário substituiu expressamente a etapa obrigatória de escolher roots pelo scan automático do computador. `discovery` enumera diretórios estruturais por descritores, interpreta `/proc/self/mountinfo`, identifica home/árvores pertencentes ao UID atual e mounts locais, preserva limites/cancelamento, e nunca emite `/` como `ApprovedRoot`. Volume total e autoridade de limpeza são conceitos separados. FS desconhecidos/rede, outros UIDs, links, áreas de sistema e falhas de acesso são protegidos ou relatados sem forçar acesso. Uma lista parcial nunca é rotulada completa. A escolha manual continua opcional, avançada.
-
-`begin_automatic_scan` não recebe paths por IPC. O worker descobre as fontes, preserva/rebaseia exclusões, proteções e revogações da sessão, instala raízes sob a trava de operações e usa o mesmo scanner. Pausa/cancelamento continuam cooperativos; cancelamento e instalação de roots são serializados. A factory debug usa somente `discover_from` com TempDir próprio, sem consultar a home real ou a árvore do host. CLI oferece `scan --auto`, sem ampliar `clean` para aplicar automaticamente.
-
-A cobertura global parcial é independente da prova de um candidato. `PlanSession::prepare` segue estrito; o backend usa `prepare_verified_items` exclusivamente para snapshots automáticos. Cancelamento, manifesto selecionado incompleto, protegido ou desconhecido continuam recusados. A view inclui `inventory_complete` e a confirmação nativa explicita o que ficou sem examinar. Não se altera o estado de cobertura para liberar um botão.
-
-O_NOATIME permanece obrigatório para detectores/arquivos próprios. Na descoberta, um diretório **root-owned** estrutural pode exigir O_RDONLY sem NOATIME: o kernel pode atualizar atime. Isso foi reproduzido somente em fixture rootless; não há escrita de conteúdo/permissões. Referências verificadas: [mountinfo](https://man7.org/linux/man-pages/man5/proc_pid_mountinfo.5.html), [open/O_NOATIME](https://man7.org/linux/man-pages/man2/open.2.html), [openat2](https://man7.org/linux/man-pages/man2/openat2.2.html). A política da versão inicial contra home inteira permanece apenas como histórico, substituída por este pedido do usuário.
+[mountinfo](https://man7.org/linux/man-pages/man5/proc_pid_mountinfo.5.html), [open](https://man7.org/linux/man-pages/man2/open.2.html), [openat2](https://man7.org/linux/man-pages/man2/openat2.2.html), [capabilities do Tauri](https://v2.tauri.app/security/capabilities/), [permissões do Tauri](https://v2.tauri.app/security/permissions/), [Svelte 5](https://svelte.dev/docs/svelte/$state).

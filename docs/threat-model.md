@@ -29,6 +29,8 @@ A área privada não é uma sandbox contra outro processo do mesmo UID. A compar
 
 Exclusões são limites de leitura, não apenas filtros visuais. Trava de operações serializa sua alteração/revogação com reserva de limpeza e invalida planos anteriores. Relatórios persistidos são JSON não confiável: namespace restrito, schema versionado, limite de tamanho, arquivo 0600/UID correto/link único, open NOFOLLOW/NONBLOCK e ancestrais confiáveis. Nenhum relatório reconstitui autoridade de exclusão. Exportar usa somente destino de picker nativo e NOREPLACE. Capacidade de histórico/journal é verificada antes de executar; não há retenção por deleção silenciosa. Panic hooks não registram payloads que possam conter segredos.
 
+JSON encontrado na análise também é entrada hostil. Com `serde_json` até 1.0.156 e a feature `raw_value`, que o Tauri ativa, um arquivo de cerca de 9 KB esgotava a pilha e encerrava o app ([RUSTSEC-2026-0650](https://rustsec.org/advisories/RUSTSEC-2026-0650.html)). É negação de serviço: nada é apagado. Afeta a 0.1.14 publicada; corrigido no código com 1.0.157 e coberto por `apps/desktop/src-tauri/tests/hostile_json.rs`.
+
 Dependências nativas são uma superfície residual: avisos RustSec do GTK3 e tooling npm estão registrados na [auditoria F4](evidence/f4/dependency-audit.md), sem supressão que os transforme em corrigidos. Sem rede obrigatória/CSP não prova ausência de todos os bugs do WebKit/GTK. Testes automatizados e revisão de IA não substituem revisão humana pré-release, hardware representativo ou certificação de segurança.
 
 
