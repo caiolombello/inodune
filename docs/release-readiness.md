@@ -59,3 +59,14 @@ Quatro commits sobre `chore(release): 0.1.13` (modelo, interface, harness nativo
 | Assinatura, participantes, Wayland/GNOME/KDE, revisão humana | ABERTOS, sem mudança. |
 
 Versão 0.1.14 nos metadados (Cargo, npm, Tauri, changelog Debian e man pages). Publicada no GitHub em 04/11/2026, com a tag `v0.1.14` e uma release que traz DEB, RPM, tarball, SPDX e `SHA256SUMS`, gerados sem assinatura pelo workflow `linux-packages.yml` a partir da tag. Depois da troca de versão rodaram de novo: lockfile do Cargo (`--locked`), typecheck, lint, format, 50 unitários, build do frontend e os 7 testes de metadados de pacote; `cargo test` e os E2E não foram repetidos, porque o código não mudou.
+
+## Snapshot 0.1.15 — 26/12/2026
+
+Correção de segurança a partir do `main`. Mudaram só versões no `Cargo.lock` (`serde_json`, `url`, `cookie` e as que eles puxam), um teste de regressão e a versão do app. Nenhuma linha da análise, da interface ou da exclusão mudou.
+
+| Gate | Estado neste snapshot |
+| --- | --- |
+| Falha corrigida | O teste `hostile_json` encerra o processo com SIGABRT no `serde_json` 1.0.154 e passa no 1.0.157 (RUSTSEC-2026-0650). |
+| Testes locais | PASS: fmt, clippy, 260 testes Rust com os do desktop (3 ignorados), typecheck, lint, format, 50 unitários, build do frontend, 90 E2E em Chromium e WebKit, metadados de pacote e ciclo de instalação em prefixo temporário. |
+| Dependências do app | `cargo audit` com a base de 24/12/2026: 0 vulnerabilidades e 3 avisos (`chrono` e `proc-macro-error` sem manutenção, `glib` 0.18.5 unsound). `npm audit --omit=dev`: 0. As ferramentas de desenvolvimento ainda têm avisos no npm, que não vão no pacote. |
+| Assinatura, participantes, Wayland/GNOME/KDE, leitor de tela, revisão humana da exclusão | ABERTOS, sem mudança. A publicação sem esses gates foi decidida pelo mantenedor, porque a correção não altera a exclusão. |
