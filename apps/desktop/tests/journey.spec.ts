@@ -131,6 +131,16 @@ test('empty and error states remain truthful across innovation screens', async (
     await page.getByRole('button', { name: 'Analisar cenário' }).click();
     if (scenario === 'error') {
       await expect(page.getByRole('alert')).toContainText('Permissão negada');
+      // The scan button is enabled together with the alert. Measure its final
+      // colours, not a frame of the transition out of the disabled ones.
+      await page.evaluate(() =>
+        Promise.allSettled(
+          document
+            .getAnimations()
+            .filter((animation) => animation instanceof CSSTransition)
+            .map((transition) => transition.finished),
+        ),
+      );
       expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
       await page.screenshot({
         path: `${EVIDENCE}/automatic/renderer/screenshots/${test.info().project.name}-scan-error.png`,
