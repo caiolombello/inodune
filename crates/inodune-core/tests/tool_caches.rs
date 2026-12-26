@@ -355,3 +355,24 @@ fn cargo_target_wins_over_maven_in_a_mixed_project() {
         .iter()
         .any(|c| c.detector_id == "maven.target"));
 }
+
+/// `~/.cache` moved to another disk by a link: the folder opened by its real
+/// path is still the cache that only its own tool may change.
+#[test]
+fn a_managed_cache_reached_by_its_real_path_is_still_protected() {
+    let home = Home::new();
+    home.put("disk/uv/archive/m/__pycache__/a.cpython-313.pyc", pyc())
+        .put("disk/uv/archive/m/a.py", "x")
+        .put("disk/uv/archive/m/node_modules/a/i.js", "a")
+        .put("disk/uv/archive/m/package.json", "{}");
+    std::os::unix::fs::symlink("disk", home.path().join(".cache")).unwrap();
+    let snapshot = home.scan_from("disk/uv");
+    assert_eq!(snapshot.candidates.len(), 1, "{:#?}", snapshot.candidates);
+    listed_only(&snapshot, "uv.cache");
+}
+fn pyc() -> Vec<u8> {
+    let mut pyc = vec![0u8; 64];
+    pyc[0..4].copy_from_slice(&[0xf3, 0x0d, 13, 10]);
+    pyc[16] = b'c';
+    pyc
+}

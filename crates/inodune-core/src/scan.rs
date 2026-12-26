@@ -726,7 +726,7 @@ struct Walker<'a, F: FnMut(ScanProgress)> {
     identities: HashSet<(u64, u64)>,
     git_paths: HashSet<PathBuf>,
     validation_bytes_left: u64,
-    bases: Bases,
+    bases: detectors::KnownLocations,
 }
 impl<F: FnMut(ScanProgress)> Walker<'_, F> {
     fn progress_event(&self, stage: &str) -> ScanProgress {
@@ -1118,9 +1118,9 @@ impl<F: FnMut(ScanProgress)> Walker<'_, F> {
             .bases
             .at(&tidy_path(&root.path.join(rel)))
             .filter(|l| l.detector == detector);
-        let kept_by_rule = location
-            .map(|l| self.kept_by_rule(root, rel, l))
-            .unwrap_or_default();
+        let kept_by_rule = location.map_or(Some(Vec::new()), |l| self.kept_by_rule(root, rel, l));
+        let rule_applied = kept_by_rule.is_some();
+        let kept_by_rule = kept_by_rule.unwrap_or_default();
         let Measurement {
             logical,
             allocated,
@@ -1137,6 +1137,7 @@ impl<F: FnMut(ScanProgress)> Walker<'_, F> {
                 paths: kept_by_rule.clone(),
             },
         );
+        complete &= rule_applied;
         if let Some(marker) = rule.and_then(|d| d.completion_marker) {
             files.sort_by_key(|(path, _)| path.file_name().is_none_or(|name| name != marker));
         }
@@ -1271,32 +1272,35 @@ impl<F: FnMut(ScanProgress)> Walker<'_, F> {
             preserved:if partial_credentials{"Credenciais e diretórios excluídos permanecem no lugar; a raiz do cache nunca é removida inteira."}else{"Código, estado, configuração, credenciais, sessões e memória nunca entram em remoção genérica."}.into(),evidence:vec!["root-approved".into(),"openat2-no-symlinks-no-xdev".into(),if complete{"coverage-complete"}else if nothing_to_clean{"nothing-to-clean"}else{"coverage-incomplete"}.into()],activity:format!("mtime Unix {} (metadado; não comprova desuso)",st.st_mtime),supported_action:if low_cache{SupportedAction::CacheContents}else if reviewed_cache{SupportedAction::ReviewedCacheContents}else{SupportedAction::None},
         });
     }
-    /// Children of a known location that stay whatever they contain.
+    /// Children of a known location that stay whatever they contain. `None`
+    /// when that could not be found out: the whole item is then protected.
     fn kept_by_rule(
         &mut self,
         root: &ApprovedRoot,
         rel: &Path,
         location: &Location,
-    ) -> Vec<PathBuf> {
-        let mut kept: Vec<PathBuf> = location
-            .keep
-            .iter()
-            .map(|name| rel.join(name))
-            .filter(|path| root.lstat_relative(path).is_ok())
-            .collect();
+    ) -> Option<Vec<PathBuf>> {
+        let mut kept = Vec::new();
+        for name in location.keep {
+            let path = rel.join(name);
+            match root.lstat_relative(&path) {
+                Ok(_) => kept.push(path),
+                Err(Errno::NOENT) => {}
+                Err(_) => return None,
+            }
+        }
         if let Some(marker) = detectors::detector(location.detector)
             .and_then(|d| d.completion_marker)
             .filter(|_| location.only_marked)
         {
-            // Read again by `measure`, which reports what cannot be listed.
-            for name in self.names(root, rel).unwrap_or_default() {
+            for name in self.names(root, rel)? {
                 let path = rel.join(name);
                 if !is_regular(root, &path.join(marker)) {
                     kept.push(path);
                 }
             }
         }
-        kept
+        Some(kept)
     }
     /// Size of a cache that only its own tool may change. Reads metadata only:
     /// no content, no manifest, no removal path, and nothing in it makes the
@@ -2240,8 +2244,7 @@ impl<F: FnMut(ScanProgress)> Walker<'_, F> {
                     let of_user = detector == "python.pip-cache"
                         || self
                             .bases
-                            .home
-                            .as_ref()
+                            .home()
                             .is_some_and(|home| full == home.join(".npm/_cacache"));
                     let project = if of_user {
                         "Cache do usuário"
@@ -2840,7 +2843,7 @@ fn scan_with_validation_budget(
         identities: HashSet::new(),
         git_paths: HashSet::new(),
         validation_bytes_left: validation_budget,
-        bases,
+        bases: detectors::KnownLocations::new(bases),
     };
     for root in roots {
         match root.volume() {

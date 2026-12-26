@@ -295,7 +295,9 @@ fn execute_inner(
             .find(|c| c.id == id)
             .map(|c| c.detector_id.clone())
             .unwrap_or_default();
-        let kind = cleanable(&detector_id).map(|d| d.validation);
+        let rule = cleanable(&detector_id);
+        let kind = rule.map(|d| d.validation);
+        let marker = rule.and_then(|d| d.completion_marker);
         let action = plan.action;
         let mut item = ItemResult {
             candidate_id: id,
@@ -368,6 +370,8 @@ fn execute_inner(
                             steps.extend(target.files.iter().map(Some));
                         }
                         let mut entry_root_removed = false;
+                        // Entries whose completion marker had to stay.
+                        let mut still_marked: Vec<PathBuf> = Vec::new();
                         for step in steps {
                             let Some((relative, expected)) = step else {
                                 remove_empty_dirs(target);
@@ -395,6 +399,19 @@ fn execute_inner(
                                 continue;
                             }
                             let path = target.root.path().join(relative);
+                            if still_marked.iter().any(|entry| relative.starts_with(entry)) {
+                                item.complete = false;
+                                item.files.push(outcome(
+                                    &path,
+                                    FileStatus::SkippedChanged,
+                                    0,
+                                    "A marca de instalação completa não saiu; o restante da entrada foi mantido.",
+                                    None,
+                                ));
+                                progress.completed_files += 1;
+                                on_progress(progress.clone());
+                                continue;
+                            }
                             if journal_error.is_none() {
                                 if let Ok(j) = &mut journal {
                                     if let Err(e)=j.record(&serde_json::json!({"phase":"intent","path":inodune_core::scan::tidy_path(&path),"candidate_id":item.candidate_id})){journal_error=Some(e);}
@@ -443,6 +460,10 @@ fn execute_inner(
                                     .saturating_add(result.logical_bytes);
                             } else {
                                 item.complete = false;
+                                if marker.is_some_and(|m| relative.file_name() == Some(m.as_ref()))
+                                {
+                                    still_marked.extend(relative.parent().map(Into::into));
+                                }
                             }
                             if let Ok(j) = &mut journal {
                                 if let Err(e) = j.record(&journal_outcome(&result)) {

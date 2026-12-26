@@ -459,32 +459,78 @@ impl Bases {
             home,
         }
     }
+    fn base(&self, base: Base) -> Option<&Path> {
+        match base {
+            Base::Home => &self.home,
+            Base::Cache => &self.cache,
+            Base::Data => &self.data,
+        }
+        .as_deref()
+    }
     fn find(
         &self,
         path: &Path,
         accept: impl Fn(&Location, Match) -> bool,
     ) -> Option<&'static Location> {
         LOCATIONS.iter().find(|location| {
-            let base = match location.base {
-                Base::Home => &self.home,
-                Base::Cache => &self.cache,
-                Base::Data => &self.data,
-            };
-            base.as_deref()
+            self.base(location.base)
                 .and_then(|base| path.strip_prefix(base).ok())
                 .is_some_and(|below| accept(location, location.matches(below)))
         })
     }
     /// The known location that is exactly this folder.
-    pub fn at(&self, path: &Path) -> Option<&'static Location> {
+    fn at(&self, path: &Path) -> Option<&'static Location> {
         self.find(path, |_, found| found == Match::Exact)
+    }
+    fn inside_inventory(&self, path: &Path) -> Option<&'static Location> {
+        self.find(path, |location, found| {
+            location.inventory_only() && found != Match::No
+        })
+    }
+}
+
+/// The locations of one scan. A scan never goes through links, so a cache
+/// moved to another disk behind a link (`~/.cache`, `~/go`…) is met by its real
+/// path. The inventory-only ones are recognised there too: missing one would
+/// hand its content to the generic rules. A cleanable one is simply not offered.
+pub(crate) struct KnownLocations {
+    bases: Bases,
+    moved: Vec<(PathBuf, &'static Location)>,
+}
+impl KnownLocations {
+    pub fn new(bases: Bases) -> Self {
+        let moved = LOCATIONS
+            .iter()
+            .filter(|l| l.inventory_only())
+            .filter_map(|location| {
+                let path = bases.base(location.base)?.join(location.path);
+                let real = std::fs::canonicalize(&path).ok()?;
+                (real != path).then_some((real, location))
+            })
+            .collect();
+        Self { bases, moved }
+    }
+    pub fn home(&self) -> Option<&Path> {
+        self.bases.home.as_deref()
+    }
+    /// The known location that is exactly this folder.
+    pub fn at(&self, path: &Path) -> Option<&'static Location> {
+        self.bases
+            .at(path)
+            .or_else(|| self.moved(|real| path == real))
     }
     /// The inventory-only location that is this folder or contains it: a root
     /// chosen inside one cannot make its content cleanable.
     pub fn inside_inventory(&self, path: &Path) -> Option<&'static Location> {
-        self.find(path, |location, found| {
-            location.inventory_only() && found != Match::No
-        })
+        self.bases
+            .inside_inventory(path)
+            .or_else(|| self.moved(|real| path.starts_with(real)))
+    }
+    fn moved(&self, accept: impl Fn(&Path) -> bool) -> Option<&'static Location> {
+        self.moved
+            .iter()
+            .find(|(real, _)| accept(real))
+            .map(|(_, location)| *location)
     }
 }
 

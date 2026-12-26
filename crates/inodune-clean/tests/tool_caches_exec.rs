@@ -195,3 +195,28 @@ fn the_journal_of_a_cleanup_stays_below_the_estimate_and_keeps_every_path() {
         }
     }
 }
+
+/// The marker tells Cargo or Playwright "this entry is complete": when it has
+/// to stay, removing the rest would leave a broken entry that still looks good.
+#[test]
+fn an_entry_whose_completion_marker_stays_is_not_touched() {
+    for action in [Action::Permanent, Action::Trash] {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path();
+        let base = ".cargo/registry/src/i";
+        for name in ["a-1", "b-1"] {
+            put(home, &format!("{base}/{name}/.cargo-ok"), "{}");
+            put(home, &format!("{base}/{name}/src/lib.rs"), "//");
+        }
+        let snapshot = analyse(home);
+        put(home, &format!("{base}/a-1/.cargo-ok"), "{\"v\":1}");
+        let report = clean(home, &snapshot, "cargo.registry-src", action);
+        assert!(!report.complete);
+        assert!(home.join(base).join("a-1/.cargo-ok").exists());
+        assert!(
+            home.join(base).join("a-1/src/lib.rs").exists(),
+            "{action:?}"
+        );
+        assert!(!home.join(base).join("b-1/src/lib.rs").exists());
+    }
+}
