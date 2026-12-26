@@ -1,3 +1,12 @@
+inodune (0.1.17) stable; urgency=low
+
+  * Dependency updates only: sha2, getrandom, base64, libloading, the
+    icon set and the virtual list. No application code changed.
+  * sha2 and getrandom are used by the cleanup. The deletion code still
+    has no human review.
+
+ -- Caio Barbieri <70986039+caiolombello@users.noreply.github.com>  Sat, 26 Dec 2026 14:42:09 -0000
+
 inodune (0.1.16) stable; urgency=medium
 
   * More caches with item by item review: Cargo, Go, Yarn classic,

@@ -1548,7 +1548,7 @@ dependencies = [
 
 [[package]]
 name = "inodune-apps"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "chrono",
  "flate2",
@@ -1564,7 +1564,7 @@ dependencies = [
 
 [[package]]
 name = "inodune-clean"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "chrono",
  "getrandom 0.4.4",
@@ -1578,7 +1578,7 @@ dependencies = [
 
 [[package]]
 name = "inodune-cli"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "ctrlc",
  "inodune-apps",
@@ -1591,7 +1591,7 @@ dependencies = [
 
 [[package]]
 name = "inodune-core"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "base64 0.23.1",
  "libc",
@@ -1604,7 +1604,7 @@ dependencies = [
 
 [[package]]
 name = "inodune-desktop"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "getrandom 0.4.4",
  "inodune-apps",
