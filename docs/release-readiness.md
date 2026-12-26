@@ -12,8 +12,8 @@ Estado em 26/12/2026. Esta matriz não certifica segurança nem substitui revis�
 | --- | --- | --- |
 | Builds e testes locais | PASS | Ver o [checklist](implementation-checklist.md), incremento de 25/12/2026. Mutações só em fixtures temporárias |
 | Jornada nativa WebKitGTK/IPC | PASS em Xvfb | `native-automatic-e2e.py` no Fedora 45, WebKitGTK 2.54.5. Rodar isolada: sob carga, a conexão com o driver às vezes cai (ver checklist). Não valida GPU nem sessão real |
-| CI remoto | PASS na 0.1.16 | Checks do [pull request 18](https://github.com/caiolombello/inodune/pull/18) e do `main` passaram antes da tag |
-| Distribuições | PASS limitado | Arquivos finais da 0.1.16 instalados e abertos em Ubuntu 24.04 e Fedora 44, em Xvfb, antes de a release sair do rascunho |
+| CI remoto | PASS na 0.1.17 | Checks do [pull request 25](https://github.com/caiolombello/inodune/pull/25) e do [`main`](https://github.com/caiolombello/inodune/actions/runs/51964771128) passaram antes da tag |
+| Distribuições | PASS limitado | Arquivos finais da 0.1.17 instalados e abertos em Ubuntu 24.04 e Fedora 44, em Xvfb, antes de a release sair do rascunho |
 | Instalar, atualizar e remover sem root | PASS local e no CI | `test-user-lifecycle.py`, em prefixos temporários |
 | **Segurança da exclusão** | **ABERTO** | Falta a revisão humana independente de política, plano, captura, journal e recuperação. Os detectores do [ADR 0004](adr/0004-detector-registry.md) aumentaram o que precisa ser revisado. A 0.1.16 teve só revisão por IA, e o mantenedor aceitou o risco |
 | Wayland, GNOME e KDE reais | ABERTO | Jornada interativa com o pacote final |
@@ -88,7 +88,8 @@ Só dependências, as listadas na [auditoria](evidence/f4/dependency-audit.md), 
 | --- | --- |
 | Testes locais | PASS com as dependências novas, antes da troca de versão: fmt, clippy, 273 testes Rust e 13 do desktop (3 ignorados), typecheck, lint, format, 61 testes de unidade, build do frontend, 98 E2E em Chromium e WebKit, ciclo de instalação do usuário e jornada nativa em Xvfb, só com fixtures temporárias. |
 | Dependências do app | Consulta repetida em 26/12/2026 para esta versão. `cargo audit` com a base de 24/12: 0 vulnerabilidades e os mesmos 3 avisos (`chrono`, `proc-macro-error` e `glib` 0.18.5). `npm audit`: 0, incluindo desenvolvimento. O crates.io ainda não tem `glib` 0.18.6, e a cadeia continua `tauri 2.12.5 → gtk 0.18.2 → glib 0.18.5`. |
-| Distribuições | PENDENTE no momento do commit da versão. Os arquivos finais precisam instalar e abrir em Ubuntu 24.04 e Fedora 44 antes de a release sair do rascunho. |
+| CI remoto | PASS no commit da tag, em [`main`](https://github.com/caiolombello/inodune/actions/runs/51964771128). Antes disso, uma das duas execuções do `frontend` no pull request 25 [falhou](https://github.com/caiolombello/inodune/actions/runs/51962854925): no WebKit, o teste de contraste media o painel no meio da animação de entrada. O teste passou a esperar a animação terminar; o app não mudou. |
+| Distribuições | PASS limitado. O `.deb` e o `.rpm` finais, gerados a partir da tag ([run 51965357627](https://github.com/caiolombello/inodune/actions/runs/51965357627)), instalaram e abriram a janela em contêineres Ubuntu 24.04 e Fedora 44, em Xvfb e sem rede, antes de a release sair do rascunho. O teste não faz análise nem limpeza. O `.tar.gz` foi instalado e removido em um prefixo temporário no Fedora 45. |
 | Revisão humana da exclusão, participantes, Wayland/GNOME/KDE, leitor de tela e zoom de 200%, assinatura | ABERTOS, sem mudança. |
 
 ## Snapshot 0.1.16 — 26/12/2026
