@@ -4,10 +4,24 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # typescript-eslint 8 only accepts TypeScript below 6.1.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+      # The types must match the Node.js major used in CI (24).
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: cargo
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # Tauri's GTK 3 bindings need the 0.18 line. RUSTSEC-2024-0429 stays open;
+      # see docs/evidence/f4/dependency-audit.md.
+      - dependency-name: glib
+        versions: [">=0.19"]
+      - dependency-name: gio
+        versions: [">=0.19"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
