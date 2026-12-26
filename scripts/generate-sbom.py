@@ -18,7 +18,8 @@ OUT = ROOT / "target" / "packages" / VERSION
 
 
 def run_json(args: list[str], *, cwd: Path, env: dict[str, str] | None = None) -> dict:
-    result = subprocess.run(args, cwd=cwd, env=env, check=True, text=True, capture_output=True)
+    # Only stdout is captured: the tool's own error message must stay visible.
+    result = subprocess.run(args, cwd=cwd, env=env, check=True, text=True, stdout=subprocess.PIPE)
     return json.loads(result.stdout)
 
 
