@@ -39,7 +39,7 @@ Referência do que o Inodune reconhece hoje. A fonte de verdade é o registro em
 | `firefox.cache` | `~/.cache/mozilla/firefox/*/cache2` | baixar ao navegar | [perfis](https://source.firefox.dev/docs/toolkit/profile/index.html), [cache2](https://source.firefox.dev/docs/networking/cache2/doc.html) |
 | `chromium.cache` | `Cache` e `Code Cache` de cada perfil do Chrome e do Chromium em `~/.cache` | baixar ao navegar | [user data dir](https://chromium.googlesource.com/chromium/src/+/main/docs/user_data_dir.md), [constantes](https://chromium.googlesource.com/chromium/src/+/main/chrome/common/chrome_constants.h), [Code Cache](https://chromium.googlesource.com/chromium/src/+/main/content/browser/storage_partition_impl.cc) |
 
-Os caminhos com `~/.cache` seguem `XDG_CACHE_HOME` quando definido. Em caches com revisão, uma credencial encontrada fica no lugar; symlink, outro dono, permissão insegura, hardlink para fora e namespaces de Git ou de agentes impedem a ação.
+Os caminhos com `~/.cache` seguem `XDG_CACHE_HOME` quando definido. Em caches com revisão, uma credencial encontrada fica no lugar; symlink, outro dono, permissão insegura, hardlink para fora e namespaces de Git ou de agentes impedem a ação. Os caches de ferramenta com local padrão só são oferecidos a partir desse local: abertos por dentro ou por um link, aparecem só com o tamanho.
 
 ## Só inventário
 
@@ -62,6 +62,7 @@ Também só aparecem como inventário protegido: worktrees Git ([git-worktree](h
 - Caches de Electron, node-gyp, Flatpak, Mesa e fontconfig; `.tox`; Yarn Berry; `~/.cargo/git`.
 - Pastas genéricas `dist/` e `build/` sem um projeto reconhecido ao lado.
 - Caches movidos por configuração da própria ferramenta.
+- Limpeza de caches de ferramenta quando `~/.cache`, `~/.cargo` ou semelhante é um link: só o tamanho aparece.
 - Projetos pnpm têm hardlinks para fora da pasta, então aparecem com cobertura parcial.
 
 ## Validação de formato Python
@@ -70,7 +71,7 @@ Magic numbers verificados no código oficial do [CPython](https://github.com/pyt
 
 ## Travessia
 
-Linux 5.6+ com [`openat2`](https://man7.org/linux/man-pages/man2/openat2.2.html), sem fallback inseguro. A raiz fica retida por descritor; os acessos relativos usam BENEATH, NO_SYMLINKS, NO_MAGICLINKS e NO_XDEV. O dono precisa ser o usuário atual. `/`, raízes de sistema e escopos sobrepostos são recusados.
+Linux 5.6+ com [`openat2`](https://man7.org/linux/man-pages/man2/openat2.2.html), sem fallback inseguro. A raiz fica retida por descritor; os acessos relativos usam BENEATH, NO_SYMLINKS, NO_MAGICLINKS e NO_XDEV. O dono precisa ser o usuário atual. `/`, raízes de sistema e escopos sobrepostos são recusados. Há uma exceção, só para reconhecer e proteger: no início do scan, o caminho real de cada local do registro é resolvido seguindo links. Nada é lido nem removido por esse caminho.
 
 Limites: 1 milhão de entradas, 50 mil candidatos, profundidade 128 (padrão 64), 2 mil diagnósticos (padrão mil), 65.536 nomes por diretório e 100 mil arquivos por item. Ao exceder, o scan para, preserva e declara cobertura incompleta. O progresso é contagem real, sem porcentagem. A CLI sai com 3 em cobertura parcial e 2 em erro.
 

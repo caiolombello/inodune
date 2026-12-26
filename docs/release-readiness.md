@@ -2,7 +2,7 @@
 
 Estado em 26/12/2026. Esta matriz não certifica segurança nem substitui revisão independente. `PASS` vale só para o escopo descrito.
 
-**Próxima versão bloqueada pela revisão da exclusão.** Em 26/12/2026 o mantenedor decidiu publicar a correção de [RUSTSEC-2026-0650](https://rustsec.org/advisories/RUSTSEC-2026-0650.html) sozinha, na 0.1.15, sem mudar a exclusão. As demais mudanças removem tipos de cache que a 0.1.15 não remove. Elas só devem entrar no `main` e em uma versão depois da revisão humana da exclusão, ou com o risco aceito e registrado.
+**A 0.1.16 sai sem revisão humana da exclusão, por decisão do mantenedor.** Ela remove tipos de cache que a 0.1.15 não removia. Em 26/12/2026 o mantenedor pediu que a própria IA que escreveu as mudanças revisasse o código e publicasse. Essa revisão não é humana nem independente, e o gate da exclusão continua aberto. O que foi encontrado está no [snapshot 0.1.16](#snapshot-0116--26122026).
 
 ## Gates
 
@@ -10,10 +10,10 @@ Estado em 26/12/2026. Esta matriz não certifica segurança nem substitui revis�
 | --- | --- | --- |
 | Builds e testes locais | PASS | Ver o [checklist](implementation-checklist.md), incremento de 25/12/2026. Mutações só em fixtures temporárias |
 | Jornada nativa WebKitGTK/IPC | PASS em Xvfb | `native-automatic-e2e.py` no Fedora 45, WebKitGTK 2.54.5. Rodar isolada: sob carga, a conexão com o driver às vezes cai (ver checklist). Não valida GPU nem sessão real |
-| CI remoto | PASS na 0.1.15 | O resultado das mudanças não lançadas está nos checks do pull request |
-| Distribuições | PASS limitado | 0.1.15 publicada e pacotes de teste de 25/12/2026 instalados e abertos em Ubuntu 24.04.5 e Fedora 44, em Xvfb. Os arquivos finais da próxima versão precisam repetir |
+| CI remoto | PASS na 0.1.15 | Na 0.1.16, os checks do [pull request 18](https://github.com/caiolombello/inodune/pull/18) e do `main` precisam passar antes da tag |
+| Distribuições | PASS limitado | 0.1.15 publicada e pacotes de teste de 25/12/2026 instalados e abertos em Ubuntu 24.04.5 e Fedora 44, em Xvfb. A release 0.1.16 só sai do rascunho depois de repetir isso com os arquivos finais |
 | Instalar, atualizar e remover sem root | PASS local e no CI | `test-user-lifecycle.py`, em prefixos temporários |
-| **Segurança da exclusão** | **ABERTO** | Revisão humana independente de política, plano, captura, journal e recuperação. Os detectores do [ADR 0004](adr/0004-detector-registry.md) aumentaram o que precisa ser revisado |
+| **Segurança da exclusão** | **ABERTO** | Falta a revisão humana independente de política, plano, captura, journal e recuperação. Os detectores do [ADR 0004](adr/0004-detector-registry.md) aumentaram o que precisa ser revisado. A 0.1.16 teve só revisão por IA, e o mantenedor aceitou o risco |
 | Wayland, GNOME e KDE reais | ABERTO | Jornada interativa com o pacote final |
 | Leitor de tela e zoom de 200% | ABERTO | Axe e teclado passam; falta uma sessão real |
 | Usabilidade | ABERTO | 3 pessoas desenvolvedoras e 2 não técnicas, conforme o plano |
@@ -26,6 +26,7 @@ Estado em 26/12/2026. Esta matriz não certifica segurança nem substitui revis�
 ## Limitações conhecidas
 
 - **Limpeza lenta com muitos arquivos.** Cerca de 23 arquivos por segundo em build de debug sobre btrfs, por causa das sete sincronizações por arquivo. Mudar isso altera a garantia após queda e pede ADR e revisão humana.
+- **Reserva órfã na Lixeira.** Se mover um link simbólico para a Lixeira falhar, o `.trashinfo` já criado pode ficar sem o arquivo correspondente. Nada é perdido; já era assim antes da 0.1.16.
 - **Histórico finito.** Com 200 arquivos ou 128 MiB, novas limpezas são recusadas até a pessoa mover relatórios. Falta decidir a retenção.
 
 ## Cadeia GTK/glib
@@ -76,3 +77,25 @@ Correção de segurança a partir do `main`. Mudaram só versões no `Cargo.lock
 | Testes locais | PASS: fmt, clippy, 260 testes Rust com os do desktop (3 ignorados), typecheck, lint, format, 50 unitários, build do frontend, 90 E2E em Chromium e WebKit, metadados de pacote e ciclo de instalação em prefixo temporário. |
 | Dependências do app | `cargo audit` com a base de 24/12/2026: 0 vulnerabilidades e 3 avisos (`chrono` e `proc-macro-error` sem manutenção, `glib` 0.18.5 unsound). `npm audit --omit=dev`: 0. As ferramentas de desenvolvimento ainda têm avisos no npm, que não vão no pacote. |
 | Assinatura, participantes, Wayland/GNOME/KDE, leitor de tela, revisão humana da exclusão | ABERTOS, sem mudança. A publicação sem esses gates foi decidida pelo mantenedor, porque a correção não altera a exclusão. |
+
+## Snapshot 0.1.16 — 26/12/2026
+
+Registro único de detectores, novos caches com revisão item a item, correções na Lixeira e nas limpezas grandes, interface em inglês completa. Lista no [CHANGELOG](../CHANGELOG.md).
+
+Revisão do código de exclusão, feita pela IA que o escreveu, comparando com o commit da 0.1.15 na linha de desenvolvimento:
+
+| Achado | Situação |
+| --- | --- |
+| O marcador de conclusão mudava depois da análise e ficava, mas o resto da crate era apagado. O Cargo continuaria confiando em uma entrada quebrada | Reproduzido em teste e corrigido: a entrada inteira fica |
+| Um cache só de inventário (uv, Go, pnpm…) perdia a proteção quando `~/.cache` ou `~/go` era um link e a análise chegava pelo caminho real | Reproduzido em teste e corrigido |
+| Em um cache removível aberto por um link ou por dentro, `node_modules` de uma entrada do Yarn era oferecido como se fosse de um projeto | Reproduzido em teste e corrigido: o cache só é listado |
+| Uma falha ao ler o que a regra manda manter contava como "nada a manter" | Corrigido por leitura do código. **Sem teste próprio:** a falha é passageira e difícil de reproduzir |
+
+Hipóteses descartadas depois de conferir o código: arquivo novo surgindo entre duas listagens (a identidade da pasta muda e o item fica protegido), `XDG_CACHE_HOME` incomum, remoção de pastas vazias sobre caminhos mantidos e leitura do journal compacto pelo histórico.
+
+| Gate | Estado neste snapshot |
+| --- | --- |
+| Testes locais | PASS: fmt, clippy, 273 testes Rust e 13 do desktop (3 ignorados), typecheck, lint, format, 61 testes de unidade, build do frontend, 98 E2E (49 em Chromium e 49 em WebKit), 7 testes de metadados de pacote e ciclo de instalação do usuário. Um E2E era intermitente em WebKit: media o contraste durante a transição de 100 ms do botão. O teste passou a esperar a transição e passou em 60 repetições |
+| Jornada nativa WebKitGTK/IPC | PASS em Xvfb, só com fixtures temporárias. Não valida GPU nem uma sessão gráfica real |
+| Dependências do app | `cargo audit` com a base baixada em 26/12/2026 (último registro de 24/12): 0 vulnerabilidades e 3 avisos (`chrono` e `proc-macro-error` sem manutenção, `glib` 0.18.5 unsound). `npm audit`: 0, incluindo desenvolvimento. A cadeia do `glib` não mudou. |
+| Revisão humana da exclusão, participantes, Wayland/GNOME/KDE, leitor de tela e zoom de 200%, assinatura | ABERTOS. O mantenedor autorizou a publicação sabendo que a revisão da exclusão não foi humana. |

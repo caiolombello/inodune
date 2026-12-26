@@ -1,6 +1,6 @@
 # ADR 0004 — Registro único de detectores e reconhecimento por local padrão
 
-Status: aceito, 25/12/2026. A revisão humana de segurança dos novos caminhos de exclusão **não foi feita** e continua sendo um gate de release.
+Status: aceito, 25/12/2026; itens 5 e 8 completados em 26/12/2026. A revisão humana de segurança dos novos caminhos de exclusão **não foi feita** e o gate continua aberto. Em 26/12/2026 a IA que escreveu as mudanças as revisou, e o mantenedor decidiu publicar a 0.1.16 com esse risco. Achados e limites em [release-readiness](../release-readiness.md).
 
 ## Contexto
 
@@ -14,9 +14,11 @@ A cobertura também era estreita. Em uma home sintética de 477 MiB com caches c
 2. **Local padrão, nunca só o nome.** Um cache de ferramenta é reconhecido pelo local documentado, a partir de `HOME`, `XDG_CACHE_HOME` e `XDG_DATA_HOME`. Uma pasta chamada `yarn` em outro lugar não é cache. Locais trocados por configuração da ferramenta (`GOCACHE`, `CARGO_HOME`, `store-dir`…) não são seguidos.
 3. **Tudo que é novo entra como Revisar**, desmarcado. O lote de um clique não cresceu; perdeu o `uv.cache`.
 4. **Só inventário quando a ferramenta controla o conteúdo** com índice, trava ou hardlink, ou quando pode haver cópia única: uv, módulos do Go, pnpm, Bun, Gradle, repositório Maven, pre-commit, Hugging Face e JetBrains. O app mostra o tamanho e o comando oficial. O planejador recusa esses ids mesmo que cheguem forjados.
-5. **O marcador sai primeiro.** Algumas ferramentas confiam em um arquivo que diz "esta entrada está completa" (`.cargo-ok`, `.yarn-metadata.json`, `INSTALLATION_COMPLETE`). Ele é removido antes dos demais; uma limpeza interrompida deixa uma entrada que a ferramenta refaz, e não uma entrada quebrada em que ela confia.
+5. **O marcador sai primeiro.** Algumas ferramentas confiam em um arquivo que diz "esta entrada está completa" (`.cargo-ok`, `.yarn-metadata.json`, `INSTALLATION_COMPLETE`). Ele é removido antes dos demais; uma limpeza interrompida deixa uma entrada que a ferramenta refaz, e não uma entrada quebrada em que ela confia. Se o marcador não puder sair, o resto da entrada fica.
 6. **Playwright só com marcador.** `~/.cache/ms-playwright` também guarda perfis de navegador do Playwright MCP, com logins. Só pastas com `INSTALLATION_COMPLETE` podem sair.
 7. **O plano cabe no journal.** O planejador soma o custo do journal por arquivo e recusa antes de começar. Antes, um plano aceito de 100 mil arquivos podia passar de 64 MiB de journal e parar no meio.
+8. **Dentro de um cache conhecido, regra de projeto não vale.** Um cache pode ser encontrado por outro caminho, quando `~/.cache` ou `~/go` é um link para outro disco, ou a análise pode começar dentro dele. Nos dois casos ele só é listado, sem remoção. Para isso o scan resolve uma vez o caminho real de cada local do registro. Os caches de navegador ficam fora dessa resolução, porque não guardam nada que as regras de projeto reconheçam.
+9. **Na falta de resposta, proteger.** Se não der para ler o que a regra manda manter em um local, o item inteiro fica protegido.
 
 ## Evidência
 

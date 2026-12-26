@@ -1,11 +1,18 @@
 # Changelog
 
-## Não lançado
+## 0.1.16
+
+Mais caches reconhecidos, com remoção revisada item a item. O código de exclusão desta versão foi
+revisado por IA, a mesma que escreveu as mudanças, e **não por uma pessoa**. O mantenedor aceitou
+esse risco; ver [prontidão para release](docs/release-readiness.md).
 
 ### Segurança
 
 - **Cache do uv saiu da limpeza:** a documentação do uv diz que nunca é seguro alterar o cache por
   fora. Agora ele só aparece com o tamanho e o comando oficial.
+- **Cache aberto por um link ou por dentro:** com `~/.cache` ou `~/go` em outro disco por um link, ou
+  analisando só uma pasta de dentro, o conteúdo era tratado como projeto e pedaços dele podiam ser
+  oferecidos para remoção. Agora o cache só aparece com o tamanho.
 
 ### Corrigido
 
