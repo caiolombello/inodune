@@ -1,6 +1,6 @@
 // Apresentação de textos vindos do backend: caminhos, plurais, motivos e erros.
 // Nada aqui muda o que é selecionável ou removido.
-import { formatNumber, t } from './i18n.svelte';
+import { formatDate, formatNumber, t } from './i18n.svelte';
 
 /** Remove segmentos `.` redundantes (`/home/u/./x` → `/home/u/x`). */
 export function displayPath(path: string): string {
@@ -13,6 +13,20 @@ export function displayPath(path: string): string {
 /** `1 arquivo`, `2 arquivos`, com número localizado. */
 export function countLabel(count: number, one: string, many: string): string {
   return `${formatNumber(count)} ${t(count === 1 ? one : many)}`;
+}
+
+/** Tamanho de um grupo; a Lixeira guarda arquivos soltos além de pastas. */
+export function groupCountLabel(items: { detector_id: string }[]): string {
+  return items.some((item) => item.detector_id === 'trash.entry')
+    ? countLabel(items.length, 'item', 'itens')
+    : countLabel(items.length, 'pasta', 'pastas');
+}
+
+/** Só os grupos criados pelo Inodune têm tradução; nome de pasta nunca muda. */
+export function projectLabel(project: string): string {
+  return ['Cache do usuário', 'Lixeira'].includes(project)
+    ? t(project)
+    : project;
 }
 
 const skipLabels: Record<string, string> = {
@@ -39,6 +53,9 @@ const skipLabels: Record<string, string> = {
   mountinfo_invalid: 'Tabela de montagens ilegível',
   mount_limit: 'Limite de áreas analisadas atingido',
   root_limit: 'Limite de áreas analisadas atingido',
+  trash_unsupported_entry:
+    'Entradas da Lixeira com arquivos especiais, preservadas',
+  trash_internal_hardlink: 'Hardlinks dentro da Lixeira, preservados',
   nested_mount_exclusion_failed: 'Montagens internas não puderam ser isoladas',
 };
 
@@ -125,6 +142,16 @@ export function tidyReason(reason: string): string {
           ? '1 item protegido fica de fora'
           : `${n} itens protegidos ficam de fora`,
     );
+}
+
+/** `mtime Unix N (…)` do backend vira uma data legível. */
+export function activityText(activity: string): string {
+  const seconds = /^mtime Unix (-?\d+) /.exec(activity)?.[1];
+  if (seconds === undefined) return t(activity);
+  const date = new Date(Number(seconds) * 1000);
+  return Number.isNaN(date.getTime())
+    ? t(activity)
+    : `${t('Modificado em')} ${formatDate(date, { dateStyle: 'medium' })} (${t('a data não comprova desuso')})`;
 }
 
 /** Avisos do executor: chaves internas viram frases. */

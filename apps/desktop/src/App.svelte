@@ -47,8 +47,10 @@
     countLabel,
     actionLabel,
     displayPath,
+    activityText,
     tidyReason,
     warningText,
+    projectLabel,
   } from './lib/present';
   import { SoundFeedback } from './lib/sound-feedback';
   import { formatNumber, language, t, type Locale } from './lib/i18n.svelte';
@@ -69,6 +71,8 @@
     formatBytes,
     formatSignedBytes,
     selectOverviewDefaults,
+    overviewCleanup,
+    isTrashEntry,
     applyScanResult,
     isLocallyEligible,
     toggleSelection,
@@ -80,6 +84,7 @@
     protectedOnlyLabel,
     executeDemo,
     outcomeLabel,
+    pageCategory,
     type Candidate,
     type Scenario,
     type ScanState,
@@ -365,23 +370,42 @@
           a.project.localeCompare(b.project, 'pt-BR'),
       ),
   );
+  // Everything this page is about, before search and risk filters.
+  const pageItems = $derived.by(() => {
+    const category =
+      page === 'development'
+        ? 'Desenvolvimento'
+        : page === 'git'
+          ? 'Git Worktrees'
+          : page === 'ai'
+            ? 'IA & Agentes'
+            : page === 'system'
+              ? 'Sistema'
+              : null;
+    return candidates.filter(
+      (c) =>
+        (!category || pageCategory(c) === category) &&
+        (page !== 'protected' || c.risk === 'protected') &&
+        (!projectFilter || c.project === projectFilter),
+    );
+  });
+  // The bar only covers rows when it has something to act on.
+  const showSelectionBar = $derived(
+    page !== 'protected' &&
+      (selected.length > 0 || pageItems.some((item) => isSelectable(item))),
+  );
+  const safeBatchCount = $derived(
+    candidates.filter(
+      (item) =>
+        item.risk === 'low' &&
+        isLocallyEligible(item) &&
+        (policy === 'permanent' || !isTrashEntry(item)),
+    ).length,
+  );
   const filtered = $derived(
-    candidates
+    pageItems
       .filter((c) => {
-        const category =
-          page === 'development'
-            ? 'Desenvolvimento'
-            : page === 'git'
-              ? 'Git Worktrees'
-              : page === 'ai'
-                ? 'IA & Agentes'
-                : page === 'system'
-                  ? 'Sistema'
-                  : null;
         return (
-          (!category || c.category === category) &&
-          (page !== 'protected' || c.risk === 'protected') &&
-          (!projectFilter || c.project === projectFilter) &&
           (riskFilter === 'all' || c.risk === riskFilter) &&
           `${c.title} ${c.display_path} ${c.detector_id}`
             .toLocaleLowerCase('pt-BR')
@@ -509,7 +533,7 @@
       label: 'Sistema',
       icon: HardDrive,
       page: 'system' as Page,
-      caption: 'Caches do seu usuário',
+      caption: 'Lixeira e caches do seu usuário',
     },
   ];
 
@@ -851,8 +875,21 @@
     homeConfirm = true;
   }
   let homeIds = $state<string[]>([]);
-  const homeItems = $derived(
-    candidates.filter((item) => homeIds.includes(item.id)),
+  const confirmAction = $derived(
+    source === 'local' && cleanupPlan ? cleanupPlan.action : policy,
+  );
+  const homeCleanup = $derived(
+    overviewCleanup(
+      candidates.filter((item) => homeIds.includes(item.id)),
+      policy,
+    ),
+  );
+  const homeItems = $derived(homeCleanup.items);
+  const trashConflict = $derived(
+    policy === 'trash' &&
+      candidates.some(
+        (item) => isTrashEntry(item) && selected.includes(item.id),
+      ),
   );
   const homeBytes = $derived(
     homeItems.reduce((n, item) => n + item.logical_bytes, 0),
@@ -875,10 +912,11 @@
       .filter((item) => selected.includes(item.id))
       .reduce((n, item) => n + item.logical_bytes, 0);
   async function confirmOverviewClean() {
+    const { action, items } = homeCleanup;
     homeConfirm = false;
-    selected = homeIds;
+    selected = items.map((item) => item.id);
     if (source === 'local') {
-      await prepareLocalCleanup();
+      await prepareLocalCleanup(action);
       if (!cleanupPlan) return;
       consent = true;
       await beginLocalCleanup();
@@ -979,7 +1017,7 @@
     await tick();
     heading?.focus();
   }
-  async function prepareLocalCleanup() {
+  async function prepareLocalCleanup(action: Policy = policy) {
     if (
       source !== 'local' ||
       !nativeResult ||
@@ -1009,7 +1047,7 @@
       cleanupPlan = await native.prepareCleanup(
         nativeResult.scan_id,
         batch,
-        policy,
+        action,
         language.value,
       );
       cleanupBatchIds = batch;
@@ -1495,7 +1533,9 @@
         {/if}
         <section class="category-grid" aria-label={t('Categorias')}>
           {#each categories as cat (cat.page)}
-            {@const group = candidates.filter((c) => c.category === cat.label)}
+            {@const group = candidates.filter(
+              (c) => pageCategory(c) === cat.label,
+            )}
             {@const eligible = group.filter((c) => c.risk !== 'protected')}
             {@const measured = eligible.length
               ? eligible
@@ -1585,43 +1625,41 @@
                   class="category-empty"
                 >
                   {t('Nada encontrado nesta categoria.')}
-                </p>{:else if !candidates.length}<p class="category-empty">
-                  {t(cat.caption)}
                 </p>{/if}
-              <div class="category-footer">
-                <span
-                  >{#if eligible.length}{formatNumber(chosen.length)}
-                    {t('de')}
-                    {countLabel(
-                      group.length,
-                      'item selecionado',
-                      'itens selecionados',
-                    )}<small>{formatBytes(selectedBytesOf(eligible))}</small
-                    >{:else if group.length}{countLabel(
-                      group.length,
-                      'item',
-                      'itens',
-                    )}
-                    {t('em inventário')}{/if}</span
-                >{#if eligible.length}<button
-                    class="button"
-                    type="button"
-                    aria-label={chosen.length
-                      ? `${t('Limpar')} ${countLabel(chosen.length, 'item', 'itens')} ${t('de')} ${t(cat.label)}`
-                      : `${t('Nada selecionado em')} ${t(cat.label)}`}
-                    disabled={!chosen.length ||
-                      scanBusy ||
-                      executing ||
-                      preparingCleanup ||
-                      localScanStale}
-                    onclick={() => askClean(chosen.map((item) => item.id))}
-                    >{chosen.length
-                      ? `${t('Limpar')} ${formatNumber(chosen.length)}`
-                      : t('Limpar')}</button
-                  >{:else if group.length}<span class="tiny-label"
-                    ><Shield size={13} /> {t('Protegido')}</span
-                  >{/if}
-              </div>
+              {#if group.length}<div class="category-footer">
+                  <span
+                    >{#if eligible.length}{formatNumber(chosen.length)}
+                      {t('de')}
+                      {countLabel(
+                        eligible.length,
+                        'item selecionado',
+                        'itens selecionados',
+                      )}<small>{formatBytes(selectedBytesOf(eligible))}</small
+                      >{:else if group.length}{countLabel(
+                        group.length,
+                        'item',
+                        'itens',
+                      )}
+                      {t('em inventário')}{/if}</span
+                  >{#if eligible.length}<button
+                      class="button"
+                      type="button"
+                      aria-label={chosen.length
+                        ? `${t('Limpar')} ${countLabel(chosen.length, 'item', 'itens')} ${t('de')} ${t(cat.label)}`
+                        : `${t('Nada selecionado em')} ${t(cat.label)}`}
+                      disabled={!chosen.length ||
+                        scanBusy ||
+                        executing ||
+                        preparingCleanup ||
+                        localScanStale}
+                      onclick={() => askClean(chosen.map((item) => item.id))}
+                      >{chosen.length
+                        ? `${t('Limpar')} ${formatNumber(chosen.length)}`
+                        : t('Limpar')}</button
+                    >{:else if group.length}<span class="tiny-label"
+                      ><Shield size={13} /> {t('Protegido')}</span
+                    >{/if}
+                </div>{/if}
             </article>
           {/each}
         </section>
@@ -1700,7 +1738,7 @@
               <Folder size={28} />
               <h3>{t('Nenhum item nesta seleção')}</h3>
               <p>
-                {t('Ajuste os filtros ou escolha outro escopo de exemplo.')}
+                {t('Nada foi encontrado na análise.')}
               </p>
             </div>{/if}
         </section>
@@ -1726,7 +1764,7 @@
               }}
               ><span class="project-title"
                 ><Folder size={20} />
-                <h2>{summary.project}</h2></span
+                <h2>{projectLabel(summary.project)}</h2></span
               >
               <strong
                 >{summary.eligibleUnknown && summary.eligibleBytes
@@ -1810,7 +1848,7 @@
             <div>
               <h2>
                 {projectFilter
-                  ? projectFilter
+                  ? projectLabel(projectFilter)
                   : t(
                       page === 'protected'
                         ? 'Inventário protegido'
@@ -1826,8 +1864,11 @@
                   ).length,
                   'item exibido',
                   'itens exibidos',
-                )}{#if page !== 'protected'}
-                  · {countLabel(selected.length, 'selecionado', 'selecionados')}
+                )}{#if page !== 'protected'}&nbsp;· {countLabel(
+                    selected.length,
+                    'selecionado',
+                    'selecionados',
+                  )}
                   {t('no total')}{/if}
               </p>
             </div>
@@ -1885,6 +1926,7 @@
             </p>{/if}
           <ItemList
             items={filtered}
+            filteredOut={pageItems.length > 0}
             disabled={scanBusy ||
               executing ||
               preparingCleanup ||
@@ -1896,7 +1938,7 @@
             ondetail={(item) => (detail = item)}
           />
         </section>
-        {#if page !== 'protected'}<div class="selection-bar">
+        {#if showSelectionBar}<div class="selection-bar">
             <div>
               <strong
                 >{countLabel(
@@ -1918,9 +1960,11 @@
                 class="safe-batch-hint"
               >
                 {t(
-                  policy === 'trash'
-                    ? 'Lote seguro: caches de baixo risco aceitos pelo executor, independente da seleção atual. Destino: Lixeira. A confirmação do sistema vem a seguir.'
-                    : 'Lote seguro: caches de baixo risco aceitos pelo executor, independente da seleção atual. Destino: exclusão permanente. A confirmação do sistema vem a seguir.',
+                  !safeBatchCount
+                    ? 'Lote seguro: nenhum cache de baixo risco nesta análise. Escolha os itens que deseja revisar.'
+                    : policy === 'trash'
+                      ? 'Lote seguro: caches de baixo risco aceitos pelo executor, independente da seleção atual. Destino: Lixeira. A confirmação do sistema vem a seguir.'
+                      : 'Lote seguro: caches de baixo risco e itens que já estão na Lixeira, independente da seleção atual. Destino: exclusão permanente. A confirmação do sistema vem a seguir.',
                 )}
               </p>{/if}
             <div class="inline-actions">
@@ -1947,10 +1991,11 @@
                     'Independe da seleção atual; a confirmação do sistema vem a seguir.',
                   )}
                   onclick={() => void cleanSafe()}
-                  disabled={scanBusy ||
+                  disabled={!safeBatchCount ||
+                    scanBusy ||
                     executing ||
                     preparingCleanup ||
-                    localScanStale}>{t('Limpar lote seguro da análise')}</button
+                    localScanStale}>{t('Limpar lote seguro')}</button
                 >{/if}<button
                 class="button primary"
                 onclick={() => go('impact')}
@@ -2100,12 +2145,18 @@
                     : 'Apenas exemplos de caches recriáveis selecionados.',
               )}
             </p>
+            {#if trashConflict}<p class="inline-note" role="status">
+                {t(
+                  'A seleção inclui conteúdo que já está na Lixeira. Escolha a exclusão permanente ou desmarque esses itens.',
+                )}
+              </p>{/if}
             {#if batchWarning}<p class="inline-note" role="status">
                 {batchWarning}
               </p>{/if}
             <button
               class="button primary full"
               disabled={!selected.length ||
+                trashConflict ||
                 executing ||
                 preparingCleanup ||
                 localScanStale ||
@@ -2674,14 +2725,16 @@
             )}</button
           >
           <div class="section-divider"></div>
-          <button class="text-button" onclick={() => go('catalog')}
-            ><SlidersHorizontal size={17} />
-            {t('Abrir catálogo de componentes e estados')}
-            <ArrowUpRight size={14} /></button
-          >
+          {#if __INODUNE_DEMO__}<button
+              class="text-button"
+              onclick={() => go('catalog')}
+              ><SlidersHorizontal size={17} />
+              {t('Abrir catálogo de componentes e estados')}
+              <ArrowUpRight size={14} /></button
+            >{/if}
           <FontCredits />
         </section>
-      {:else if page === 'catalog'}
+      {:else if __INODUNE_DEMO__ && page === 'catalog'}
         <section class="panel padded">
           <h2>{t('Componentes em contexto')}</h2>
           <div class="inline-actions">
@@ -2902,7 +2955,7 @@
           : t('Não contabilizado separadamente')}</strong
       >{#if detail.coverage_key && detail.allocated_bytes_estimate !== null && detail.allocated_bytes_estimate !== detail.logical_bytes}
         · {formatBytes(detail.allocated_bytes_estimate)} {t('no disco')}{/if}
-      · {t(detail.activity)}
+      · {activityText(detail.activity)}
     </p>
     <code class="detail-path">{displayPath(detail.display_path)}</code><button
       class="text-button"
@@ -2961,7 +3014,7 @@
 {#if homeConfirm}
   <Modal
     title={t(
-      policy === 'trash'
+      homeCleanup.action === 'trash'
         ? 'Enviar itens para a Lixeira?'
         : 'Excluir itens permanentemente?',
     )}
@@ -2973,9 +3026,9 @@
         <span>{formatBytes(homeBytes)} {t('estimados')}</span>
       </p>
       <ul class="home-confirm-groups">
-        {#each [...new Set(homeItems.map((item) => item.category))] as category (category)}
+        {#each [...new Set(homeItems.map( (item) => pageCategory(item) ))] as category (category)}
           {@const items = homeItems.filter(
-            (item) => item.category === category,
+            (item) => pageCategory(item) === category,
           )}
           <li>
             <span>{t(category)}</span><span
@@ -2997,11 +3050,24 @@
             )}
           </p>
         </div>{/if}
-      <div class="notice" class:error={policy === 'permanent'} role="note">
+      {#if homeCleanup.leftOut.length}<div class="notice" role="note">
+          <CircleAlert size={20} />
+          <p>
+            {countLabel(homeCleanup.leftOut.length, 'item', 'itens')}
+            {t(
+              'da seleção já está na Lixeira e fica de fora: só sai por exclusão permanente.',
+            )}
+          </p>
+        </div>{/if}
+      <div
+        class="notice"
+        class:error={homeCleanup.action === 'permanent'}
+        role="note"
+      >
         <CircleAlert size={20} />
         <p>
           {t(
-            policy === 'trash'
+            homeCleanup.action === 'trash'
               ? 'Os arquivos vão para a Lixeira e podem ser restaurados. Na mesma unidade, o espaço só é liberado quando você esvaziar a Lixeira.'
               : 'A exclusão permanente é irreversível.',
           )}
@@ -3017,7 +3083,7 @@
       ><button
         class="button primary"
         onclick={() => void confirmOverviewClean()}
-        >{policy === 'trash'
+        >{homeCleanup.action === 'trash'
           ? `${t('Enviar')} ${countLabel(homeItems.length, 'item', 'itens')} ${t('para a Lixeira')}`
           : `${t('Excluir')} ${countLabel(homeItems.length, 'item', 'itens')}`}</button
       >
@@ -3028,10 +3094,10 @@
   <Modal
     title={t(
       source === 'local'
-        ? policy === 'trash'
+        ? confirmAction === 'trash'
           ? 'Confirmar envio para a Lixeira'
           : 'Confirmar exclusão permanente'
-        : policy === 'trash'
+        : confirmAction === 'trash'
           ? 'Enviar para a Lixeira neste exemplo?'
           : 'Excluir permanentemente neste exemplo?',
     )}
@@ -3122,15 +3188,15 @@
           </li>{/each}
       {/if}
     </ul>
-    <div class="notice" class:error={policy === 'permanent'}>
+    <div class="notice" class:error={confirmAction === 'permanent'}>
       <CircleAlert size={20} />
       <p>
         {t(
           source === 'local'
-            ? policy === 'trash'
+            ? confirmAction === 'trash'
               ? 'Enviar arquivos à Lixeira normalmente preserva a possibilidade de restauração e não libera espaço na mesma unidade. A confirmação nativa do backend ainda será necessária.'
               : 'A exclusão permanente é irreversível. A confirmação nativa do backend ainda será necessária antes de executar o plano.'
-            : policy === 'trash'
+            : confirmAction === 'trash'
               ? 'Na mesma unidade, mover para a Lixeira não libera espaço. Uma operação real seria em geral reversível.'
               : 'Uma exclusão permanente real não pode ser desfeita. Esta demonstração não exclui arquivos.',
         )}

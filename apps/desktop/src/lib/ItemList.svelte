@@ -9,7 +9,7 @@
   import RiskBadge from './RiskBadge.svelte';
   import VirtualList from './VirtualList.svelte';
   import { t } from './i18n.svelte';
-  import { countLabel, displayPath, tidyReason } from './present';
+  import { displayPath, groupCountLabel, tidyReason } from './present';
   let {
     items,
     selected,
@@ -18,9 +18,12 @@
     ondetail,
     localMode = false,
     disabled = false,
+    filteredOut = false,
   }: {
     items: Candidate[];
     disabled?: boolean;
+    /** The page has items, but search or filters hide all of them. */
+    filteredOut?: boolean;
     selected: string[];
     ontoggle: (item: Candidate) => void;
     onsetmany?: (ids: string[], checked: boolean) => void;
@@ -109,8 +112,7 @@
                   aria-expanded={open}
                   onclick={() => toggleGroup(item.id)}
                   >{t(item.title)}
-                  <small>{countLabel(members.length, 'pasta', 'pastas')}</small
-                  ></button
+                  <small>{groupCountLabel(members)}</small></button
                 ><span class="path"
                   >{displayPath(item.display_path)} {t('e outras')}</span
                 >
@@ -224,7 +226,13 @@
     >{:else}<div class="empty-state">
       <Folder size={28} />
       <h3>{t('Nenhum item nesta seleção')}</h3>
-      <p>{t('Ajuste os filtros ou escolha outro escopo de exemplo.')}</p>
+      <p>
+        {t(
+          filteredOut
+            ? 'Mude a busca ou o filtro de risco para ver outros itens.'
+            : 'Nada encontrado nesta categoria.',
+        )}
+      </p>
     </div>{/if}
 </div>
 

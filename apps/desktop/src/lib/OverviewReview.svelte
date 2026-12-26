@@ -3,7 +3,12 @@
   import { formatBytes, isCarefulItem, type Candidate } from './model';
   import RiskBadge from './RiskBadge.svelte';
   import { formatNumber, t } from './i18n.svelte';
-  import { countLabel, displayPath, tidyReason } from './present';
+  import {
+    countLabel,
+    displayPath,
+    groupCountLabel,
+    tidyReason,
+  } from './present';
 
   let {
     candidates,
@@ -125,7 +130,7 @@
               />
               <span class="row-title"
                 >{t(group.title)}{#if group.items.length > 1}<small
-                    >{countLabel(group.items.length, 'pasta', 'pastas')}</small
+                    >{groupCountLabel(group.items)}</small
                   >{/if}</span
               >
             </label>
