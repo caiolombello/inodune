@@ -138,21 +138,7 @@ fn safe_candidate(candidate: &inodune_core::Candidate) -> bool {
             candidate.supported_action,
             inodune_core::SupportedAction::None
         )
-        && matches!(
-            candidate.detector_id.as_str(),
-            "python.pycache"
-                | "thumbnails"
-                | "python.pip-cache"
-                | "npm.cache"
-                | "next.cache"
-                | "python.mypy-cache"
-                | "python.ruff-cache"
-                | "uv.cache"
-                | "trash.entry"
-                | "rust.target"
-                | "cargo.fingerprint-json"
-                | "terraform.provider-package"
-        )
+        && inodune_core::detectors::one_click(&candidate.detector_id)
 }
 #[tauri::command]
 pub fn prepare_safe_cleanup(

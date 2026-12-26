@@ -3,6 +3,7 @@ import {
   applyScanResult,
   demo,
   selectDefaults,
+  overviewCleanup,
   selectOverviewDefaults,
   simulateBudget,
   toggleSelection,
@@ -195,6 +196,30 @@ it('local overview preselection only takes eligible low-risk items', () => {
       true,
     ),
   ).toEqual(['a']);
+});
+
+it('Trash entries are never preselected and never sent back to the Trash', () => {
+  const cache = {
+    ...demo.candidates[0],
+    id: 'cache',
+    risk: 'low' as const,
+    supported_action: 'cache_contents' as const,
+  };
+  const trashed = { ...cache, id: 'old', detector_id: 'trash.entry' };
+  expect(selectOverviewDefaults([cache, trashed], true)).toEqual(['cache']);
+
+  const mixed = overviewCleanup([cache, trashed], 'trash');
+  expect(mixed.action).toBe('trash');
+  expect(mixed.items).toEqual([cache]);
+  expect(mixed.leftOut).toEqual([trashed]);
+
+  expect(overviewCleanup([trashed], 'trash')).toEqual({
+    action: 'permanent',
+    items: [trashed],
+    leftOut: [],
+  });
+  expect(overviewCleanup([cache, trashed], 'permanent').items).toHaveLength(2);
+  expect(overviewCleanup([], 'trash').action).toBe('trash');
 });
 
 it('a new scan result replaces the previous rows instead of merging', () => {

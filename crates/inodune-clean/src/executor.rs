@@ -7,7 +7,10 @@ use crate::{
     plan::{Action, AuthorizedPlan},
     storage::{self, Trash},
 };
-use inodune_core::scan::{ApprovedRoot, Fingerprint, ScanControl, ScannedTarget};
+use inodune_core::{
+    detectors::{cleanable, Validation},
+    scan::{ApprovedRoot, Fingerprint, ScanControl, ScannedTarget},
+};
 use rustix::{
     fd::{AsFd, OwnedFd},
     fs::{self, AtFlags, FileType, Mode, OFlags, RenameFlags},
@@ -181,30 +184,6 @@ impl ExecutionOptions {
     }
 }
 #[derive(Clone, Copy)]
-enum CacheKind {
-    Python,
-    Thumbnails,
-    CargoMetadata,
-    TerraformProvider,
-    PytestNodeIds,
-    Rebuildable,
-}
-impl CacheKind {
-    fn detector(id: &str) -> Option<Self> {
-        Some(match id {
-            "python.pycache" => Self::Python,
-            "thumbnails" => Self::Thumbnails,
-            "cargo.fingerprint-json" => Self::CargoMetadata,
-            "terraform.provider-package" => Self::TerraformProvider,
-            "python.pytest-nodeids" => Self::PytestNodeIds,
-            "rust.target" | "python.pip-cache" | "npm.cache" | "next.cache"
-            | "python.mypy-cache" | "python.ruff-cache" | "trash.entry" | "node.modules"
-            | "uv.cache" => Self::Rebuildable,
-            _ => return None,
-        })
-    }
-}
-#[derive(Clone, Copy)]
 enum Phase {
     Pinned,
     Captured,
@@ -316,7 +295,9 @@ fn execute_inner(
             .find(|c| c.id == id)
             .map(|c| c.detector_id.clone())
             .unwrap_or_default();
-        let kind = CacheKind::detector(&detector_id);
+        let rule = cleanable(&detector_id);
+        let kind = rule.map(|d| d.validation);
+        let marker = rule.and_then(|d| d.completion_marker);
         let action = plan.action;
         let mut item = ItemResult {
             candidate_id: id,
@@ -389,6 +370,8 @@ fn execute_inner(
                             steps.extend(target.files.iter().map(Some));
                         }
                         let mut entry_root_removed = false;
+                        // Entries whose completion marker had to stay.
+                        let mut still_marked: Vec<PathBuf> = Vec::new();
                         for step in steps {
                             let Some((relative, expected)) = step else {
                                 remove_empty_dirs(target);
@@ -416,6 +399,19 @@ fn execute_inner(
                                 continue;
                             }
                             let path = target.root.path().join(relative);
+                            if still_marked.iter().any(|entry| relative.starts_with(entry)) {
+                                item.complete = false;
+                                item.files.push(outcome(
+                                    &path,
+                                    FileStatus::SkippedChanged,
+                                    0,
+                                    "A marca de instalação completa não saiu; o restante da entrada foi mantido.",
+                                    None,
+                                ));
+                                progress.completed_files += 1;
+                                on_progress(progress.clone());
+                                continue;
+                            }
                             if journal_error.is_none() {
                                 if let Ok(j) = &mut journal {
                                     if let Err(e)=j.record(&serde_json::json!({"phase":"intent","path":inodune_core::scan::tidy_path(&path),"candidate_id":item.candidate_id})){journal_error=Some(e);}
@@ -464,11 +460,13 @@ fn execute_inner(
                                     .saturating_add(result.logical_bytes);
                             } else {
                                 item.complete = false;
+                                if marker.is_some_and(|m| relative.file_name() == Some(m.as_ref()))
+                                {
+                                    still_marked.extend(relative.parent().map(Into::into));
+                                }
                             }
                             if let Ok(j) = &mut journal {
-                                if let Err(e) = j
-                                    .record(&serde_json::json!({"phase":"outcome","result":result}))
-                                {
+                                if let Err(e) = j.record(&journal_outcome(&result)) {
                                     journal_error = Some(e.clone());
                                     report.warnings.push(format!(
                                         "Resultado aplicado mas journal não sincronizado: {e}"
@@ -559,6 +557,16 @@ fn execute_inner(
     }
     report
 }
+/// A confirmed success repeats nothing: the intent just above it has the path.
+/// Any other result is recorded in full.
+fn journal_outcome(result: &FileOutcome) -> serde_json::Value {
+    let success = matches!(result.status, FileStatus::Removed | FileStatus::Trashed);
+    if success && result.durability_confirmed {
+        serde_json::json!({"phase":"outcome","status":result.status,"preserved_at":result.preserved_at})
+    } else {
+        serde_json::json!({"phase":"outcome","result":result})
+    }
+}
 fn remaining_cache_entries(target: &ScannedTarget) -> Result<bool, String> {
     let mut pending = vec![target.relative.clone()];
     let mut walked = 0usize;
@@ -599,7 +607,7 @@ fn remaining_cache_entries(target: &ScannedTarget) -> Result<bool, String> {
 }
 fn validate_target(target: &ScannedTarget) -> Result<(), String> {
     target.root.revalidate()?;
-    let leaf_target = FileType::from_raw_mode(target.fingerprint.mode) == FileType::RegularFile;
+    let leaf_target = target.is_leaf();
     validate_ancestors(
         target,
         if leaf_target {
@@ -623,16 +631,7 @@ fn validate_target(target: &ScannedTarget) -> Result<(), String> {
     if !target.complete || fp != target.fingerprint {
         return Err("Cache alterado desde a análise; refaça o scan.".into());
     }
-    if target.files.iter().any(|(p, _)| {
-        if leaf_target {
-            target.files.len() != 1 || p != &target.relative
-        } else {
-            let inside = p.starts_with(&target.relative) && p != &target.relative;
-            let trashinfo = inodune_core::scan::paired_trashinfo(&target.relative)
-                .is_some_and(|info| p == &info);
-            !inside && !trashinfo
-        }
-    }) {
+    if !target.manifest_is_contained() {
         return Err("O manifesto contém um caminho fora do item aprovado.".into());
     }
     if target
@@ -686,18 +685,18 @@ fn validate_witnesses(target: &ScannedTarget) -> Result<(), String> {
 }
 fn validate_policy(
     target: &ScannedTarget,
-    kind: Option<CacheKind>,
+    kind: Option<Validation>,
     control: &ScanControl,
 ) -> Result<(), String> {
     match kind.ok_or("Detector sem ação aprovada")? {
-        CacheKind::CargoMetadata => {
+        Validation::CargoFingerprint => {
             if inodune_core::cache_rules::validate_leaf(&target.root, &target.relative).as_ref()
                 != Some(&target.fingerprint)
             {
                 return Err("Metadado Cargo não confere mais com o formato aprovado.".into());
             }
         }
-        CacheKind::TerraformProvider => {
+        Validation::TerraformProvider => {
             let check = inodune_core::terraform::assess_provider(
                 &target.root,
                 &target.relative,
@@ -708,7 +707,7 @@ fn validate_policy(
             }
             let _ = control;
         }
-        CacheKind::PytestNodeIds => {
+        Validation::PytestNodeIds => {
             if inodune_core::cache_rules::validate_pytest_nodeids_leaf(
                 &target.root,
                 &target.relative,
@@ -817,7 +816,7 @@ struct Leaf<'a> {
     target: &'a ScannedTarget,
     relative: &'a Path,
     expected: &'a Fingerprint,
-    kind: CacheKind,
+    kind: Validation,
     moved_links: &'a mut MovedLinks,
 }
 
@@ -885,8 +884,20 @@ fn count_inode(
 }
 /// Removes the now-empty folder of an emptied Trash entry: same device and
 /// inode as scanned, owned by the user, a directory, never following links;
-/// rmdir fails if anything is left inside.
+/// rmdir fails if anything is left inside. A loose file was already removed
+/// through the capture area, so here it only has to be gone.
 fn remove_trash_entry_root(target: &ScannedTarget) -> Result<(), String> {
+    if target.is_leaf() {
+        return match target.root.lstat_relative(&target.relative) {
+            Err(rustix::io::Errno::NOENT) => Ok(()),
+            _ => Err(format!(
+                "O arquivo continua na Lixeira: {}. O .trashinfo foi mantido.",
+                inodune_core::scan::tidy_display_path(
+                    &target.root.path().join(&target.relative).to_string_lossy()
+                )
+            )),
+        };
+    }
     let keep = "A pasta da entrada da Lixeira foi mantida";
     let name = target
         .relative
@@ -1117,21 +1128,21 @@ fn process_file(
     if fp.nlink > 1 && !links_inside(target, fp.dev, fp.ino, fp.nlink, trashed) {
         return fail("Hardlink com elo fora do item; preservado.");
     }
-    let python = matches!(kind, CacheKind::Python);
+    let python = matches!(kind, Validation::PythonBytecode);
     let valid = match kind {
-        CacheKind::Python => {
+        Validation::PythonBytecode => {
             inodune_core::scan::cache_header_valid(&target.root, relative, true)
                 && inodune_core::scan::matching_source(&target.root, relative)
         }
-        CacheKind::Thumbnails => {
+        Validation::Thumbnail => {
             inodune_core::scan::cache_header_valid(&target.root, relative, false)
         }
-        CacheKind::CargoMetadata => {
+        Validation::CargoFingerprint => {
             inodune_core::cache_rules::validate_leaf(&target.root, relative).as_ref()
                 == Some(expected)
         }
-        CacheKind::TerraformProvider | CacheKind::Rebuildable => true, // Política e manifesto revalidados antes do staging.
-        CacheKind::PytestNodeIds => {
+        Validation::TerraformProvider | Validation::Manifest => true, // Política e manifesto revalidados antes do staging.
+        Validation::PytestNodeIds => {
             inodune_core::cache_rules::validate_pytest_nodeids_leaf(&target.root, relative).as_ref()
                 == Some(expected)
         }

@@ -4,6 +4,7 @@ pub mod access;
 #[cfg(target_os = "linux")]
 pub mod cache_rules;
 pub mod credentials;
+pub mod detectors;
 #[cfg(target_os = "linux")]
 pub mod discovery;
 #[cfg(target_os = "linux")]
@@ -27,13 +28,6 @@ pub struct Identity {
     pub dev: u64,
     pub ino: u64,
     pub mtime_unix: i64,
-}
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Detector {
-    pub id: String,
-    pub version: String,
-    pub documentation: Vec<String>,
-    pub risk: Risk,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ApprovedScope {

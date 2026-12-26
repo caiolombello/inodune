@@ -1,4 +1,5 @@
 import { catalog as demoCatalog } from 'virtual:inodune-demo';
+import { backendText } from './backend-text';
 export type Locale = 'pt-BR' | 'en-US';
 
 const catalog: Record<string, string> = {
@@ -391,7 +392,6 @@ const catalog: Record<string, string> = {
   'Builds e caches de projetos': 'Project builds and caches',
   'Código e branches preservados': 'Preserved code and branches',
   'Sessões e memória protegidas': 'Protected sessions and memory',
-  'Caches do seu usuário': 'Your user caches',
   Categorias: 'Categories',
   'Análise de demonstração': 'Demo analysis',
   'Aguardando resultados completos': 'Waiting for complete results',
@@ -422,8 +422,9 @@ const catalog: Record<string, string> = {
   'Somente análise': 'Scan only',
   'Por que apareceu:': 'Why it appeared:',
   'Nenhum item nesta seleção': 'No items in this selection',
-  'Ajuste os filtros ou escolha outro escopo de exemplo.':
-    'Adjust the filters or choose another sample scope.',
+  'Nada foi encontrado na análise.': 'The analysis found nothing.',
+  'Mude a busca ou o filtro de risco para ver outros itens.':
+    'Change the search or the risk filter to see other items.',
   'Fechar diálogo': 'Close dialog',
   itens: 'items',
   'paginação acessível': 'accessible pagination',
@@ -709,6 +710,10 @@ const catalog: Record<string, string> = {
     'Includes items you selected that need review: they may require a new download or rebuild.',
   'Os arquivos vão para a Lixeira e podem ser restaurados. Na mesma unidade, o espaço só é liberado quando você esvaziar a Lixeira.':
     'Files go to Trash and can be restored. On the same volume, space is only freed when you empty the Trash.',
+  'A seleção inclui conteúdo que já está na Lixeira. Escolha a exclusão permanente ou desmarque esses itens.':
+    'The selection includes content that is already in the Trash. Choose permanent deletion or clear those items.',
+  'da seleção já está na Lixeira e fica de fora: só sai por exclusão permanente.':
+    'in the selection already in the Trash, left out: only permanent deletion removes it.',
   'A exclusão permanente é irreversível.':
     'Permanent deletion is irreversible.',
   'O sistema ainda mostra uma confirmação final antes de alterar arquivos.':
@@ -829,6 +834,12 @@ const catalog: Record<string, string> = {
   'Montagens internas não puderam ser isoladas':
     'Nested mounts could not be isolated',
   'Outros motivos de segurança': 'Other safety reasons',
+  'Entradas da Lixeira com arquivos especiais, preservadas':
+    'Trash entries with special files, preserved',
+  'Hardlinks dentro da Lixeira, preservados':
+    'Hardlinks inside the Trash, preserved',
+  'Modificado em': 'Modified on',
+  'a data não comprova desuso': 'the date does not prove it is unused',
   'Operação não permitida': 'Operation not permitted',
   'O arquivo ou a pasta não existe mais': 'The file or folder no longer exists',
   'Erro de leitura no disco': 'Disk read error',
@@ -973,11 +984,13 @@ const catalog: Record<string, string> = {
     'Partial analysis: some areas were left out. See below.',
   'Independe da seleção atual; a confirmação do sistema vem a seguir.':
     'Independent of the current selection; the system confirmation comes next.',
-  'Limpar lote seguro da análise': 'Clean the analysis safe batch',
+  'Limpar lote seguro': 'Clean the safe batch',
+  'Lote seguro: nenhum cache de baixo risco nesta análise. Escolha os itens que deseja revisar.':
+    'Safe batch: no low-risk cache in this analysis. Choose the items you want to review.',
   'Lote seguro: caches de baixo risco aceitos pelo executor, independente da seleção atual. Destino: Lixeira. A confirmação do sistema vem a seguir.':
     'Safe batch: low-risk caches the executor accepts, independent of the current selection. Destination: Trash. The system confirmation comes next.',
-  'Lote seguro: caches de baixo risco aceitos pelo executor, independente da seleção atual. Destino: exclusão permanente. A confirmação do sistema vem a seguir.':
-    'Safe batch: low-risk caches the executor accepts, independent of the current selection. Destination: permanent deletion. The system confirmation comes next.',
+  'Lote seguro: caches de baixo risco e itens que já estão na Lixeira, independente da seleção atual. Destino: exclusão permanente. A confirmação do sistema vem a seguir.':
+    'Safe batch: low-risk caches and items already in the Trash, independent of the current selection. Destination: permanent deletion. The system confirmation comes next.',
   Ver: 'Show',
   'Análise desatualizada': 'Analysis out of date',
   'Analise novamente antes de uma nova limpeza.':
@@ -1003,13 +1016,41 @@ const catalog: Record<string, string> = {
   arquivo: 'file',
   processados: 'processed',
   selecionado: 'selected',
+  'Somente consulta': 'View only',
+  'Abrir a lista completa': 'Open the full list',
+  'Analise automaticamente os volumes locais acessíveis. Áreas protegidas e limitações serão relatadas; nada será removido.':
+    'Automatically analyze accessible local volumes. Protected areas and limitations will be reported; nothing will be removed.',
+  'Escolha os escopos avançados que deseja analisar.':
+    'Choose the advanced scopes you want to analyze.',
+  'Inicie uma análise automática para encontrar seus projetos.':
+    'Start an automatic analysis to find your projects.',
+  'Modo de análise': 'Analysis mode',
+  'Automático percorre os volumes locais permitidos; manual usa somente os escopos marcados.':
+    'Automatic goes through the allowed local volumes; manual uses only the selected scopes.',
+  'Automático · computador': 'Automatic · computer',
+  'Avançado · escopos escolhidos': 'Advanced · chosen scopes',
+  'A análise é somente leitura e percorre automaticamente os volumes locais permitidos. Nenhuma pasta precisa ser escolhida e nada é removido ao iniciar.':
+    'The analysis is read-only and automatically goes through the allowed local volumes. You do not need to choose a folder, and nothing is removed when it starts.',
+  nenhuma: 'none',
+  'Relatório com erro': 'Report with an error',
+  'Exige cuidado': 'Needs care',
+  'A limpeza só começa depois da confirmação.':
+    'Cleanup only starts after you confirm.',
+  'Recuperação manual': 'Manual recovery',
+  'Protegido é uma política de segurança. O inodune não detecta se o item está em uso.':
+    'Protected is a safety policy. Inodune does not detect whether the item is in use.',
+  'Lixeira e caches do seu usuário': 'Trash and your user caches',
+  'Crates baixadas pelo Cargo': 'Crates downloaded by Cargo',
 };
 
 export const language = $state<{ value: Locale }>({ value: 'pt-BR' });
 
+const known = (text: string): string | undefined =>
+  catalog[text] ?? demoCatalog[text];
+
 export function t(text: string): string {
   return language.value === 'en-US'
-    ? (catalog[text] ?? demoCatalog[text] ?? text)
+    ? (known(text) ?? backendText(text, known))
     : text;
 }
 

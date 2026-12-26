@@ -16,6 +16,20 @@ const HISTORY_HEADROOM: u64 = 64 * 1024 * 1024;
 pub const MAX_JOURNAL_BYTES: u64 = 64 * 1024 * 1024;
 pub const MAX_JOURNAL_RECORD: usize = 8 * 1024 * 1024;
 const MAX_REPORT_BYTES: usize = 8 * 1024 * 1024;
+/// Journal space for the files of one plan; the rest holds the plan record and
+/// the final report.
+pub(crate) const JOURNAL_FILE_BUDGET: u64 = MAX_JOURNAL_BYTES - 2 * MAX_JOURNAL_RECORD as u64;
+/// Upper estimate of what one successful file writes to the journal: the path
+/// twice, the recovery path once and the fixed fields of the three records.
+pub(crate) fn journal_cost(root: &Path, relative: &Path, action: crate::plan::Action) -> u64 {
+    let root = root.as_os_str().len() as u64;
+    let path = root + relative.as_os_str().len() as u64 + 1;
+    let destination = match action {
+        crate::plan::Action::Trash => 200,
+        crate::plan::Action::Permanent => 0,
+    };
+    2 * path + root + 520 + destination
+}
 
 pub(crate) fn open_dir(path: &Path, create: bool, private: bool) -> Result<OwnedFd, String> {
     open_dir_with(path, create, private, &inodune_core::access::SystemGroups)
@@ -140,7 +154,7 @@ fn check_storage_ancestor(
     )
     .map_err(|refusal| {
         format!(
-            "Ancestral do armazenamento é gravável por terceiros ou tem proprietário inesperado. {}. Nenhuma permissão foi alterada.",
+            "Ancestral do armazenamento é gravável por terceiros ou tem proprietário inesperado. {} Nenhuma permissão foi alterada.",
             inodune_core::access::describe_write_refusal(refusal)
         )
     })
@@ -174,7 +188,7 @@ fn check_private_with(
     )
     .map_err(|refusal| {
         format!(
-            "Armazenamento deve pertencer ao usuário, não pode ser gravável por outros e só aceita escrita de grupo quando o grupo é privado desse usuário. {}. Permissões existentes não foram alteradas.",
+            "Armazenamento deve pertencer ao usuário, não pode ser gravável por outros e só aceita escrita de grupo quando o grupo é privado desse usuário. {} Permissões existentes não foram alteradas.",
             inodune_core::access::describe_write_refusal(refusal)
         )
     })
@@ -414,9 +428,13 @@ impl Journal {
     }
 }
 
+/// Nothing old is deleted by the app: the person decides what to move out.
+/// 128 MiB = the total cap minus one full journal and the headroom.
+const HISTORY_FULL: &str = "O histórico de limpezas está cheio (até 200 arquivos ou 128 MiB). Mova os relatórios antigos de ~/.local/state/inodune/reports para outra pasta e tente de novo; o Inodune não apaga nenhum deles sozinho.";
+
 pub fn probe_reports(directory: &Path) -> Result<(), String> {
     let dir = open_dir(directory, true, true)?;
-    check_capacity(&dir, 1, 1)
+    check_capacity(&dir, HISTORY_HEADROOM, 2)
 }
 fn check_capacity(dir: &OwnedFd, addition: u64, new_entries: u64) -> Result<(), String> {
     let mut count = 0u64;
@@ -431,7 +449,7 @@ fn check_capacity(dir: &OwnedFd, addition: u64, new_entries: u64) -> Result<(), 
         }
         count = count.saturating_add(1);
         if count > MAX_HISTORY_ENTRIES {
-            return Err(format!("Histórico local contém mais de {MAX_HISTORY_ENTRIES} entradas; arquive arquivos manualmente em XDG_STATE_HOME/inodune/reports."));
+            return Err(HISTORY_FULL.into());
         }
         let stat = fs::statat(dir, name, AtFlags::SYMLINK_NOFOLLOW).map_err(|e| e.to_string())?;
         if FileType::from_raw_mode(stat.st_mode) == FileType::RegularFile {
@@ -444,7 +462,7 @@ fn check_capacity(dir: &OwnedFd, addition: u64, new_entries: u64) -> Result<(), 
             .saturating_add(HISTORY_HEADROOM)
             > MAX_HISTORY_BYTES
     {
-        return Err(format!("Histórico local atingiu o limite de armazenamento (máximo {MAX_HISTORY_ENTRIES} entradas e 256 MiB, com 64 MiB reservados). Arquive manualmente arquivos em {} e tente novamente.", "XDG_STATE_HOME/inodune/reports"));
+        return Err(HISTORY_FULL.into());
     }
     Ok(())
 }
@@ -454,6 +472,36 @@ mod tests {
     use super::*;
     use inodune_core::access::{GroupCensus, GroupQuery};
     use std::fs;
+    #[test]
+    fn a_full_history_is_refused_by_the_probe_and_keeps_every_file() {
+        let temp = tempfile::tempdir().unwrap();
+        let reports = temp.path().join("reports");
+        probe_reports(&reports).unwrap();
+        let old = fs::File::create(reports.join("journal-old.jsonl")).unwrap();
+        old.set_len(128 * 1024 * 1024).unwrap();
+        probe_reports(&reports).unwrap();
+        old.set_len(128 * 1024 * 1024 + 1).unwrap();
+        // The probe and the journal agree, so nothing starts and then stops.
+        assert_eq!(probe_reports(&reports).unwrap_err(), HISTORY_FULL);
+        assert_eq!(Journal::create(&reports).err().unwrap(), HISTORY_FULL);
+        assert_eq!(fs::read_dir(&reports).unwrap().count(), 1);
+    }
+    #[test]
+    fn a_refused_folder_is_explained_in_clean_sentences() {
+        let temp = tempfile::tempdir().unwrap();
+        let other = FakeGroups {
+            uid: u32::MAX - 7,
+            ..exclusive(0, 0)
+        };
+        let fd = fs::File::open(temp.path()).unwrap();
+        for text in [
+            check_storage_ancestor(&fd, &other).unwrap_err(),
+            check_private_with(&fd, &other).unwrap_err(),
+        ] {
+            assert!(text.contains("limpeza recusada"), "{text}");
+            assert!(!text.contains(".."), "{text}");
+        }
+    }
     struct FakeGroups {
         uid: u32,
         gid: u32,

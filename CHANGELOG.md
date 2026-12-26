@@ -1,5 +1,47 @@
 # Changelog
 
+## 0.1.16
+
+Mais caches reconhecidos, com remoção revisada item a item. O código de exclusão desta versão foi
+revisado por IA, a mesma que escreveu as mudanças, e **não por uma pessoa**. O mantenedor aceitou
+esse risco; ver [prontidão para release](docs/release-readiness.md).
+
+### Segurança
+
+- **Cache do uv saiu da limpeza:** a documentação do uv diz que nunca é seguro alterar o cache por
+  fora. Agora ele só aparece com o tamanho e o comando oficial.
+- **Cache aberto por um link ou por dentro:** com `~/.cache` ou `~/go` em outro disco por um link, ou
+  analisando só uma pasta de dentro, o conteúdo era tratado como projeto e pedaços dele podiam ser
+  oferecidos para remoção. Agora o cache só aparece com o tamanho.
+
+### Corrigido
+
+- **Limpeza recusada por causa da Lixeira:** itens que já estavam na Lixeira vinham marcados, e o
+  plano com destino Lixeira era recusado inteiro. Agora começam desmarcados e só saem com exclusão
+  permanente.
+- **Arquivo solto na Lixeira** pode ser removido, com o `.trashinfo` por último. Antes só pastas.
+- **Limpezas grandes:** um plano que não caberia no registro é recusado antes de começar, com o
+  motivo, em vez de parar no meio. Histórico cheio também é avisado antes.
+- **Interface em inglês:** textos vindos do backend e a confirmação de desinstalação apareciam em
+  português.
+- A barra de seleção não cobre mais a lista nas páginas sem nada selecionável, e o lote seguro fica
+  desativado quando está vazio.
+- O link para o catálogo interno de componentes não aparece mais no app publicado.
+
+### Adicionado
+
+- **Mais caches, com revisão item a item:** Cargo, Go, Yarn clássico, Composer, Playwright, Firefox,
+  Chrome e Chromium, além de `target` do Maven e `build` do Gradle.
+- **Mais espaço explicado, sem remoção:** módulos Go, pnpm, Bun, Gradle, Maven, pre-commit, Hugging
+  Face e JetBrains, com o comando oficial quando existe. Ver [detectores](docs/detectors.md).
+
+### Alterado
+
+- Scanner, plano, executor, CLI e desktop leem as permissões de um registro único
+  ([ADR 0004](docs/adr/0004-detector-registry.md)).
+- README e documento de arquitetura reescritos; dependências atualizadas.
+- Desenvolvimento exige Node 22.13 ou 24 em diante, por causa do ESLint 10.
+
 ## 0.1.15
 
 Correção de segurança. Só dependências mudaram: interface, análise e protocolo de limpeza são os da

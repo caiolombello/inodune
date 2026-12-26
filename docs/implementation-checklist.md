@@ -37,9 +37,11 @@ Fases 0–4 implementadas conservadoramente; código e builds locais verificados
 - [x] Instalação limpa e GUI renderizada em Ubuntu 24.04.5/Fedora 44 isolados, sem rede, UID 1000 e XDG vazio. [Matriz e hashes](evidence/f4/platforms.md); escopo Xvfb/software rendering.
 - [ ] Sessão interativa Wayland/KDE, leitor de tela real e zoom 200%; Debian 12 GUI instalada também não exercitada. Não herdar PASS de outro sistema/harness.
 - [ ] 60 fps em hardware representativo e usabilidade com participantes; pendência documentada explicitamente conforme o plano.
-- [ ] Assinatura/publicação, CI remoto e revisão humana pré-release. Nenhum release remoto foi publicado.
+- [ ] Assinatura e revisão humana pré-release. O CI remoto e a publicação sem assinatura aconteceram na 0.1.14.
 
 ## Gates pendentes
+
+> Registro da época. O estado atual está em [prontidão para release](release-readiness.md).
 
 Usabilidade com 3 desenvolvedores e 2 pessoas não técnicas: não executada; sem participantes. Segurança real de deleção não certificada. Nenhum release/publicação/PR autorizado por este incremento. Não executar testes sobre dados reais. Não promover validações indisponíveis a aprovadas nem chamar este build local de release certificado.
 
@@ -83,3 +85,19 @@ Quatro commits sobre `chore(release): 0.1.13` (modelo, interface, harness nativo
 - [x] Harness nativo `native-automatic-e2e.py` atualizado: ele já estava desatualizado no HEAD (seleção do `target/` Cargo desde `feat(clean): allow reviewed recreatable tool caches`, botão só da demonstração e título antigo de fixture). Ganhou `INODUNE_EVIDENCE_DIR` para execuções de verificação.
 - [x] Verificação local: `cargo fmt`; `clippy -D warnings` dos default-members e do desktop com `fixture-tests`; 246 testes Rust distintos (247 linhas "passed", 3 ignorados), mais 11 + 1 do desktop; typecheck, lint e format; 50 unitários frontend; 45 E2E Chromium; 43 E2E WebKit (MiniBrowser WPE); unittest de `scripts/tests`; `test-user-lifecycle.py`; jornada nativa WebKitGTK/IPC standalone em Xvfb com fixtures temporárias (PASS).
 - [ ] Os mesmos gates externos continuam abertos: sessão interativa Wayland/GNOME/KDE, leitor de tela real, zoom de 200% numa sessão real, participantes, CI remoto (não há remoto configurado), assinatura e publicação, revisão humana de segurança da deleção.
+
+## Incremento de cobertura e revisão geral — 25 e 26/12/2026 (0.1.16)
+
+- [x] Registro único de detectores ([ADR 0004](adr/0004-detector-registry.md)) e novos caches de ferramentas; `uv.cache` só como inventário.
+- [x] Lixeira: arquivo solto removível, itens nunca pré-marcados e plano com destino Lixeira sem beco sem saída.
+- [x] Limite de registro conferido antes de começar; histórico cheio avisado antes.
+- [x] RUSTSEC-2026-0650 corrigido, com teste de regressão. Publicado antes, na 0.1.15.
+- [x] Textos do backend e desinstalação em inglês; teste de cobertura das traduções.
+- [x] Verificação local, sempre com fixtures: fmt e clippy limpos; 270 testes Rust e 13 do desktop, sem falhas, 3 ignorados; typecheck, lint, formatação e 61 unitários do frontend; 98 E2E em Chromium e WebKit; ciclo de instalação; auditorias sem vulnerabilidade; jornada nativa em Xvfb.
+- [x] Instabilidade conhecida: a jornada nativa passou em todas as execuções isoladas, mas com dez cópias em paralelo 5 de 50 perderam a conexão, e uma falhou ao lado do Playwright. Nas cinco, app e driver continuavam vivos e a sessão respondeu em seguida; o log do proxy registra "connection reset". Indica o `tauri-driver`, não o app, mas não houve comparação com o `main`. Rodar isolada.
+- [x] DEB, RPM, tarball, SBOMs e checksums gerados e validados. Instalados e abertos em contêineres Ubuntu 24.04.5 e Fedora 44, em Xvfb e sem rede. São pacotes de teste, ainda com o número 0.1.14, e não devem ser distribuídos.
+- [x] Revisão do código de exclusão pela IA que o escreveu, em 26/12/2026: três falhas reproduzidas e corrigidas e uma correção preventiva ([detalhes](release-readiness.md)). Não é revisão humana nem independente.
+- [ ] CI remoto: exigido nos checks do [pull request 18](https://github.com/caiolombello/inodune/pull/18) antes do merge, e no `main` antes da tag.
+- [ ] Não implementado: inovações P1 e P2 ([lista](innovation-backlog.md)).
+- [x] Harnesses nativos das fases 1 a 4 (`native-e2e`, `native-cleanup-e2e`, `native-reviewed-e2e`, `native-polish-e2e`) removidos por decisão do mantenedor: não funcionavam desde que o onboarding obrigatório saiu. As evidências daquelas fases continuam citando os scripts, que estão no histórico do Git.
+- [ ] Gates externos continuam abertos: revisão humana da exclusão, participantes, leitor de tela, sessão real em GNOME/KDE/Wayland e assinatura.

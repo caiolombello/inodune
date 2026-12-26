@@ -52,6 +52,16 @@ export const riskLabel: Record<Risk, string> = {
   review: 'Revisar',
   protected: 'Protegido',
 };
+/** Página onde cada item aparece: a Lixeira faz parte de Sistema. */
+export const pageCategories = [
+  'Desenvolvimento',
+  'Git Worktrees',
+  'IA & Agentes',
+  'Sistema',
+] as const;
+export function pageCategory(item: Pick<Candidate, 'category'>): string {
+  return item.category === 'Lixeira' ? 'Sistema' : item.category;
+}
 export const outcomeLabel: Record<Outcome, string> = {
   pending: 'Aguardando',
   processing: 'Processando exemplo',
@@ -152,8 +162,10 @@ export function selectLocalDefaults(items: Candidate[]): string[] {
     )
     .map((item) => item.id);
 }
+/** Caros de recuperar. Igual a `careful: true` em `detectors.rs` (há teste). */
+export const carefulDetectors = ['node.modules', 'playwright.browsers'];
 export function isCarefulItem(item: Candidate): boolean {
-  if (item.detector_id === 'node.modules') return true;
+  if (carefulDetectors.includes(item.detector_id)) return true;
   const reason = item.reason.toLocaleLowerCase('pt-BR');
   return (
     item.detector_id === 'terraform.provider-package' &&
@@ -161,6 +173,30 @@ export function isCarefulItem(item: Candidate): boolean {
   );
 }
 /** Pré-seleção da Visão geral: somente risco baixo, nunca review/protegido. */
+/** Already in the Trash: the executor only accepts it for permanent deletion. */
+export const isTrashEntry = (item: Candidate) =>
+  item.detector_id === 'trash.entry';
+/**
+ * What the overview button really sends. The executor refuses a whole "move to
+ * Trash" plan that holds a Trash entry, so those stay out of a mixed selection;
+ * a selection made only of them can only mean permanent deletion.
+ */
+export function overviewCleanup(items: Candidate[], policy: Policy) {
+  const trashed = items.filter(isTrashEntry);
+  if (policy === 'permanent' || !trashed.length)
+    return { action: policy, items, leftOut: [] as Candidate[] };
+  if (trashed.length === items.length)
+    return {
+      action: 'permanent' as Policy,
+      items,
+      leftOut: [] as Candidate[],
+    };
+  return {
+    action: policy,
+    items: items.filter((item) => !isTrashEntry(item)),
+    leftOut: trashed,
+  };
+}
 export function selectOverviewDefaults(
   items: Candidate[],
   local = false,
@@ -168,6 +204,8 @@ export function selectOverviewDefaults(
   return items
     .filter((item) => {
       if (item.risk !== 'low' || isCarefulItem(item)) return false;
+      // Leaving the Trash is irreversible: the person has to choose it.
+      if (isTrashEntry(item)) return false;
       if (isLocallyEligible(item)) return true;
       // Local plans only accept supported actions; demo keeps the fixture flag.
       return !local && item.selected_by_default;

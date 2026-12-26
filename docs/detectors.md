@@ -1,35 +1,78 @@
-# Detectores e boundaries de Fase 1
+# Detectores
 
-Implementação: `crates/inodune-core/src/scan.rs`. Nenhum detector autoriza mutação; `supported_action` permanece `none` nesta fase. API/CLI compartilham o mesmo scanner. O renderer só solicita IDs aprovados por picker Rust; não fornece paths a operações de filesystem.
+Referência do que o Inodune reconhece hoje. A fonte de verdade é o registro em [`detectors.rs`](../crates/inodune-core/src/detectors.rs); a decisão está no [ADR 0004](adr/0004-detector-registry.md). Um detector só propõe: o scan ainda decide item a item, e qualquer incerteza vira **Protegido**.
 
-| Detector | Reconhecimento / classificação | Fonte oficial consultada em 01/11/2026 UTC |
+## Como ler
+
+- **Um clique:** pode entrar no lote seguro, e só quando o item é de baixo risco.
+- **Revisar:** começa desmarcado; a pessoa escolhe item a item.
+- **Só inventário:** mostra tamanho, motivo e comando oficial. Não há caminho de remoção.
+
+## Um clique
+
+| Detector | Reconhecimento | Fonte |
 | --- | --- | --- |
-| thumbnails | Apenas root XDG_CACHE_HOME/thumbnails (fallback HOME/.cache/thumbnails), subpastas normal/large/x-large/xx-large, nomes hash hex de 32 caracteres + PNG, assinatura/IHDR reconhecidos. Conteúdo desconhecido é protegido. `fail` não é limpo genericamente. | https://specifications.freedesktop.org/thumbnail/latest/directory.html |
-| python.pycache | __pycache__ ao lado do arquivo .py correspondente, apenas layout CPython 3.11–3.15 com tag normal/opt-1/opt-2, magic/header/flags e prefixo marshal de code object reconhecidos. Não executa Python nem lê fonte. Assinatura não é uma validação semântica completa do bytecode. | https://docs.python.org/3/tutorial/modules.html#compiled-python-files ; https://peps.python.org/pep-3147/ ; https://peps.python.org/pep-0488/ ; https://peps.python.org/pep-0552/ |
-| python.toolcache | .pytest_cache, .mypy_cache, .ruff_cache em roots aprovadas: inventário protegido, configurações/formato ainda não autorizam mutação. .venv/venv ignorados. | https://docs.pytest.org/en/stable/reference/customize.html ; https://mypy.readthedocs.io/en/stable/command_line.html ; https://docs.astral.sh/ruff/settings/ |
-| rust.target | target junto de Cargo.toml: Revisar, sem remoção habilitada. Caminhos redirecionados não são presumidos. | https://doc.rust-lang.org/cargo/reference/build-cache.html ; https://doc.rust-lang.org/cargo/reference/config.html |
-| terraform.providers/modules | Somente subdiretórios individuais inventariados, protegidos. Estado, backend, locks, scripts e configuração não entram em remoção genérica. | https://developer.hashicorp.com/terraform/cli/init ; https://developer.hashicorp.com/terraform/language/backend ; https://developer.hashicorp.com/terraform/language/files/dependency-lock |
-| git.worktree | Marcador .git identificado sem entrar na metadata ou seguir gitdir: inventário protegido, tamanho não determinado/sem dupla contagem com caches. Parsing de registros e estado autoritativo são o incremento F3. | https://git-scm.com/docs/git-worktree |
-| ai.history | Roots escolhidas como inventário protegido e marcadores .codex/.claude/opencode: somente tamanho e metadados. Não abrir transcripts/config/auth, não enviar conteúdo para modelo. Formatos alternativos não confirmados seguem protegidos. | https://github.com/openai/codex/blob/main/codex-rs/rollout/src/lib.rs ; https://support.claude.com/en/articles/14554000-claude-code-power-user-tips ; https://dev.opencode.ai/docs/troubleshooting/ |
+| `thumbnails` | `XDG_CACHE_HOME/thumbnails`, tamanhos conhecidos, nome em hash e PNG com assinatura válida | [Thumbnail spec](https://specifications.freedesktop.org/thumbnail/latest/directory.html) |
+| `python.pycache` | `__pycache__` ao lado do `.py`, layout CPython 3.11–3.15 | [Python](https://docs.python.org/3/tutorial/modules.html#compiled-python-files), [PEP 3147](https://peps.python.org/pep-3147/) |
+| `trash.entry` | Entrada da Lixeira com `.trashinfo`, pasta ou arquivo solto. Só sai com exclusão permanente | [Trash spec](https://specifications.freedesktop.org/trash-spec/latest/) |
+| `cargo.fingerprint-json`, `terraform.provider-package` | Regras próprias, em [f3-detector-policy.md](f3-detector-policy.md) | idem |
 
-Magic numbers CPython verificados no código oficial: branches 3.11 (3495), 3.12 (3531), 3.13 (3571) em `Lib/importlib/_bootstrap_external.py`; 3.14 (3627) e 3.15 (3666) em `Include/internal/pycore_magic_number.h`. Fonte: https://github.com/python/cpython . Versões não reconhecidas e arquivos truncados são protegidos. Só até 33 bytes de assinatura são lidos para classificação; conteúdo não é persistido/logado. Os testes usam saída de `/usr/bin/python3 -I -S` apenas sobre fonte gerada em temporário.
+## Revisar
+
+| Detector | Local ou prova | Custo de refazer | Fonte |
+| --- | --- | --- | --- |
+| `rust.target` | `target` ao lado de `Cargo.toml` | recompilar | [cargo clean](https://doc.rust-lang.org/cargo/commands/cargo-clean.html) |
+| `maven.target` | `target` ao lado de `pom.xml` | recompilar | [clean plugin](https://maven.apache.org/plugins/maven-clean-plugin/) |
+| `gradle.build` | `build` ao lado do script Gradle | recompilar | [base plugin](https://docs.gradle.org/current/userguide/base_plugin.html) |
+| `next.cache` | `.next/cache` | recompilar | [Next.js](https://nextjs.org/docs/app/guides/ci-build-caching) |
+| `node.modules` | `node_modules` de projeto. Cuidado extra | reinstalar | [npm folders](https://docs.npmjs.com/cli/configuring-npm/folders) |
+| `python.mypy-cache`, `python.ruff-cache` | `.mypy_cache`, `.ruff_cache` | reanalisar | [mypy](https://mypy.readthedocs.io/en/stable/command_line.html#incremental-mode), [Ruff](https://docs.astral.sh/ruff/settings/#cache-dir) |
+| `python.pytest-nodeids` | Só o índice `nodeids`; ver [f3-detector-policy.md](f3-detector-policy.md) | rodar a suíte | [pytest](https://docs.pytest.org/en/stable/how-to/cache.html) |
+| `python.pip-cache` | `~/.cache/pip` | baixar | [pip](https://pip.pypa.io/en/stable/topics/caching/) |
+| `npm.cache` | `_cacache` | baixar | [npm cache](https://docs.npmjs.com/cli/commands/npm-cache) |
+| `cargo.registry-cache` | `~/.cargo/registry/cache` | baixar; sem rede o build falha | [Cargo home](https://doc.rust-lang.org/cargo/guide/cargo-home.html) |
+| `cargo.registry-src` | `~/.cargo/registry/src`; `.cargo-ok` sai primeiro | extrair de novo | [Cargo home](https://doc.rust-lang.org/cargo/guide/cargo-home.html) |
+| `go.build-cache` | `~/.cache/go-build`; a pasta `fuzz` fica | recompilar | [go clean](https://pkg.go.dev/cmd/go#hdr-Build_and_test_caching) |
+| `yarn.cache` | `~/.cache/yarn` (Yarn clássico); `.yarn-metadata.json` sai primeiro | baixar | [yarn cache](https://classic.yarnpkg.com/lang/en/docs/cli/cache/), [código](https://github.com/yarnpkg/yarn/blob/master/src/util/user-dirs.js) |
+| `composer.cache` | `~/.cache/composer` | baixar | [cache-dir](https://getcomposer.org/doc/06-config.md#cache-dir) |
+| `playwright.browsers` | `~/.cache/ms-playwright`, só pastas com `INSTALLATION_COMPLETE`. Cuidado extra | baixar centenas de MB | [browsers](https://playwright.dev/docs/browsers) |
+| `firefox.cache` | `~/.cache/mozilla/firefox/*/cache2` | baixar ao navegar | [perfis](https://source.firefox.dev/docs/toolkit/profile/index.html), [cache2](https://source.firefox.dev/docs/networking/cache2/doc.html) |
+| `chromium.cache` | `Cache` e `Code Cache` de cada perfil do Chrome e do Chromium em `~/.cache` | baixar ao navegar | [user data dir](https://chromium.googlesource.com/chromium/src/+/main/docs/user_data_dir.md), [constantes](https://chromium.googlesource.com/chromium/src/+/main/chrome/common/chrome_constants.h), [Code Cache](https://chromium.googlesource.com/chromium/src/+/main/content/browser/storage_partition_impl.cc) |
+
+Os caminhos com `~/.cache` seguem `XDG_CACHE_HOME` quando definido. Em caches com revisão, uma credencial encontrada fica no lugar; symlink, outro dono, permissão insegura, hardlink para fora e namespaces de Git ou de agentes impedem a ação. Os caches de ferramenta com local padrão só são oferecidos a partir desse local: abertos por dentro ou por um link, aparecem só com o tamanho.
+
+## Só inventário
+
+| Detector | Por que não há remoção | Caminho oficial |
+| --- | --- | --- |
+| `uv.cache` | O uv diz que [nunca é seguro](https://docs.astral.sh/uv/concepts/cache/) alterar o cache por fora | `uv cache prune` ou `clean` |
+| `go.mod-cache` | Arquivos somente leitura, com [comando próprio](https://pkg.go.dev/cmd/go#hdr-Remove_object_files_and_cached_files) | `go clean -modcache` |
+| `pnpm.store` | [Hardlinks](https://pnpm.io/settings/store) com os projetos; apagar pode não liberar espaço | [`pnpm store prune`](https://pnpm.io/cli/store) |
+| `bun.cache` | [Hardlinks](https://bun.com/docs/install/cache) com os projetos | `bun pm cache rm` |
+| `gradle.caches` | Índices e travas próprios; [limpeza automática](https://docs.gradle.org/current/userguide/directory_layout.html) | configuração do Gradle |
+| `maven.repository` | Pode ter artefatos [ainda não publicados](https://maven.apache.org/guides/introduction/introduction-to-repositories.html) | — |
+| `pre-commit.cache` | Banco próprio de [ambientes](https://pre-commit.com/) | `pre-commit gc` ou `clean` |
+| `huggingface.hub` | Um modelo pode ter saído do ar ou [exigir acesso](https://huggingface.co/docs/huggingface_hub/guides/manage-cache) | `hf cache ls`, `hf cache rm` |
+| `jetbrains.system` | Guarda também o [Local History](https://www.jetbrains.com/help/idea/directories-used-by-the-ide-to-store-settings-caches-plugins-and-logs.html) | Invalidate Caches na IDE |
+
+Também só aparecem como inventário protegido: worktrees Git ([git-worktree](https://git-scm.com/docs/git-worktree)), módulos e estado do Terraform, demais dados do pytest e pastas de agentes de IA (`.codex`, `.claude`, OpenCode), das quais só se lê tamanho e metadados.
+
+## O que não é coberto
+
+- Caches de Electron, node-gyp, Flatpak, Mesa e fontconfig; `.tox`; Yarn Berry; `~/.cargo/git`.
+- Pastas genéricas `dist/` e `build/` sem um projeto reconhecido ao lado.
+- Caches movidos por configuração da própria ferramenta.
+- Limpeza de caches de ferramenta quando `~/.cache`, `~/.cargo` ou semelhante é um link: só o tamanho aparece.
+- Projetos pnpm têm hardlinks para fora da pasta, então aparecem com cobertura parcial.
+
+## Validação de formato Python
+
+Magic numbers verificados no código oficial do [CPython](https://github.com/python/cpython): 3.11 (3495), 3.12 (3531) e 3.13 (3571) em `Lib/importlib/_bootstrap_external.py`; 3.14 (3627) e 3.15 (3666) em `Include/internal/pycore_magic_number.h`. O reconhecimento cobre as tags normal, opt-1 e opt-2 ([PEP 488](https://peps.python.org/pep-0488/), [PEP 552](https://peps.python.org/pep-0552/)). Lê até 33 bytes por arquivo; versão desconhecida ou arquivo truncado fica protegido.
 
 ## Travessia
 
-Linux 5.6+ com openat2. Não há fallback inseguro. Raiz retida por descritor, revalidada após aprovação; BENEATH/NO_SYMLINKS/NO_MAGICLINKS/NO_XDEV em acessos relativos. O_NOATIME ao enumerar/ler assinaturas; dono deve ser o UID atual. Não aceitar `/`, home inteira, roots de sistema/pseudo-filesystems ou scopes sobrepostos. Hardlinks, arquivos especiais, permissões e mudanças tornam o item protegido ou a cobertura parcial. Reflinks/CoW/sparse continuam estimativas; statvfs mede disponibilidade do volume e não atribui ganho à limpeza.
+Linux 5.6+ com [`openat2`](https://man7.org/linux/man-pages/man2/openat2.2.html), sem fallback inseguro. A raiz fica retida por descritor; os acessos relativos usam BENEATH, NO_SYMLINKS, NO_MAGICLINKS e NO_XDEV. O dono precisa ser o usuário atual. `/`, raízes de sistema e escopos sobrepostos são recusados. Há uma exceção, só para reconhecer e proteger: no início do scan, o caminho real de cada local do registro é resolvido seguindo links. Nada é lido nem removido por esse caminho.
 
-Limites rígidos: até 1 milhão de entradas, 50 mil candidatos, profundidade 128 e 2 mil diagnósticos; padrão depth 64/issues 1000. Cada diretório tem limite de 65.536 nomes e cada manifesto de candidato 100 mil arquivos. Ao exceder, parar/preservar e declarar cobertura incompleta. O scanner usa pilha iterativa, não recursão de call stack. Progresso é contagem real limitada a cerca de 10Hz, sem porcentagem inventada. Pausa usa condvar; cancelamento acorda espera e retorna parcial. CLI retorna exit 3 em cobertura parcial e 2 em erro.
+Limites: 1 milhão de entradas, 50 mil candidatos, profundidade 128 (padrão 64), 2 mil diagnósticos (padrão mil), 65.536 nomes por diretório e 100 mil arquivos por item. Ao exceder, o scan para, preserva e declara cobertura incompleta. O progresso é contagem real, sem porcentagem. A CLI sai com 3 em cobertura parcial e 2 em erro.
 
-APIs consultadas e fontes disponíveis também no cache Cargo da versão fixada: https://docs.rs/rustix/1.1.6/rustix/fs/fn.openat2.html ; https://docs.rs/rustix/1.1.6/rustix/fs/struct.RawDir.html ; https://man7.org/linux/man-pages/man2/openat2.2.html . GUI: https://v2.tauri.app/plugin/dialog/ ; https://v2.tauri.app/security/capabilities/ . Listas: https://tanstack.com/virtual/latest/docs/framework/svelte/svelte-virtual e implementação instalada de @tanstack/svelte-virtual 3.13.50 (adapter usa stores, apesar de assinatura resumida na documentação).
-
-## Queda de confiança antes do executor
-
-Nenhuma sequência stat→unlink é compare-and-delete atômico em Linux. F2 deverá capturar itens em staging privado, comparar objetos/metadados e manter qualquer divergência preservada; não prometer imunidade a um processo hostil do mesmo UID nem rollback universal. Uma revisão estática não certifica segurança do executor. Testes destrutivos somente em fixtures temporárias isoladas.
-
-## Fase 3
-
-O quadro F1 acima é histórico. Git agora recebe inspeção read-only em sandbox; o executor aceita somente o subconjunto individual de metadados Cargo e providers Terraform cujo h1 confere com o lock local. Detalhes, limites, fontes e alternativas seguras aos itens não comprovados: [f3-detector-policy.md](f3-detector-policy.md). Módulos Terraform, a maior parte dos artefatos de build, caches opacos e todas as worktrees permanecem protegidos. Assinaturas Python/PNG continuam limitadas; F3 também lê metadados de ferramenta e bytes de provider para hashing, sempre localmente e sem persistir conteúdo.
-
-## Caches recriáveis na 0.1.5
-
-Cache pip na localização XDG confirmada, `_cacache` npm, `.next/cache`, `.mypy_cache`, `.ruff_cache` e `target` com `Cargo.toml` irmão podem ser revisados individualmente. Não são selecionados por padrão e uso não é detectado. Mostramos `pip cache purge`, `npm cache clean --force` e `cargo clean` apenas como alternativas informativas; o app não executa esses comandos. Metadados Cargo particionados continuam aparecendo separadamente, sem dupla contagem. Symlink, hardlink, outro dono, permissões inseguras, namespaces de agentes, Git e credenciais encontrados dentro do cache impedem a ação. Mudanças após o scan são recusadas pelo executor; a Lixeira continua sendo o padrão.
+Nenhuma sequência stat→unlink é atômica no Linux. As defesas e a janela residual estão em [cleanup-protocol.md](cleanup-protocol.md).

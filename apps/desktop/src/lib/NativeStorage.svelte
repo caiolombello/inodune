@@ -326,6 +326,7 @@
     align-items: flex-start !important;
   }
   .protected-link {
+    text-align: left;
     padding: 4px 0;
     min-height: 32px;
     font-size: var(--text-sm);

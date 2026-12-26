@@ -12,7 +12,7 @@
   import { isDesktop } from './backend';
   import { compareInstalledSize, formatBytes } from './model';
   import Modal from './Modal.svelte';
-  import { formatDate, formatNumber, t } from './i18n.svelte';
+  import { formatDate, formatNumber, language, t } from './i18n.svelte';
   import {
     countLabel,
     sourceLabel,
@@ -206,7 +206,10 @@
       const notes: string[] = [];
       for (const plan of plans) {
         notes.push(
-          await invoke<string>('uninstall_execute', { planId: plan.id }),
+          await invoke<string>('uninstall_execute', {
+            planId: plan.id,
+            locale: language.value,
+          }),
         );
       }
       picked = [];

@@ -97,6 +97,7 @@ test('simula antes de confirmar e envia somente o ID do plano na execução', as
   );
   expect(calls.find((call) => call.cmd === 'uninstall_execute')?.args).toEqual({
     planId: 'opaque-plan',
+    locale: 'pt-BR',
   });
   await expect(
     page.getByRole('heading', { name: 'Confirmar desinstalação' }),

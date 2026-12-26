@@ -217,7 +217,9 @@ fn run_clean(args: &[String], control: &ScanControl) -> Result<(String, bool), S
                 let detector = review_detector(requested).ok_or_else(|| {
                     format!(
                         "Detector de revisão desconhecido: {requested}. IDs aceitos (como na análise): {}.",
-                        REVIEW_DETECTORS.join(", ")
+                        inodune_core::detectors::reviewable_ids()
+                            .collect::<Vec<_>>()
+                            .join(", ")
                     )
                 })?;
                 if review.replace(detector).is_some() {
@@ -259,7 +261,7 @@ fn run_clean(args: &[String], control: &ScanControl) -> Result<(String, bool), S
             .candidates
             .iter()
             .filter(|candidate| {
-                is_safe_detector(&candidate.detector_id)
+                inodune_core::detectors::one_click(&candidate.detector_id)
                     && candidate.risk == Risk::Low
                     && !matches!(candidate.supported_action, SupportedAction::None)
             })
@@ -466,24 +468,6 @@ fn run_clean(args: &[String], control: &ScanControl) -> Result<(String, bool), S
         text
     };
     Ok((output, partial))
-}
-
-fn is_safe_detector(id: &str) -> bool {
-    matches!(
-        id,
-        "python.pycache"
-            | "thumbnails"
-            | "python.pip-cache"
-            | "npm.cache"
-            | "next.cache"
-            | "python.mypy-cache"
-            | "python.ruff-cache"
-            | "uv.cache"
-            | "trash.entry"
-            | "rust.target"
-            | "cargo.fingerprint-json"
-            | "terraform.provider-package"
-    )
 }
 
 fn confirm_plan(plan: &inodune_clean::plan::PlanView) -> Result<(), String> {
@@ -717,7 +701,7 @@ fn uninstall_apps(args: &[&str]) -> Result<(String, bool), String> {
         packages += details.len();
         eprintln!(
             "{}\n",
-            inodune_apps::presentation::confirmation_text(&details, view.steam_handoff)
+            inodune_apps::presentation::confirmation_text(&details, view.steam_handoff, false)
         );
         prepared.push((session, view.id));
     }
@@ -869,30 +853,15 @@ fn os_error_text(message: &str) -> String {
     scan::os_error_pt(message)
 }
 
-/// Reviewable cache detectors, exactly as `scan` reports them.
-const REVIEW_DETECTORS: [&str; 10] = [
-    "cargo.fingerprint-json",
-    "terraform.provider-package",
-    "python.pytest-nodeids",
-    "rust.target",
-    "python.pip-cache",
-    "npm.cache",
-    "next.cache",
-    "python.mypy-cache",
-    "python.ruff-cache",
-    "node.modules",
-];
-
 /// Scan id, or the same id with `_`/`-` instead of `.` (`node_modules`).
 fn review_detector(requested: &str) -> Option<String> {
     let normal = requested
         .trim()
         .to_ascii_lowercase()
         .replace(['_', '-'], ".");
-    REVIEW_DETECTORS
-        .iter()
+    inodune_core::detectors::reviewable_ids()
         .find(|id| id.replace(['_', '-'], ".") == normal)
-        .map(|id| (*id).to_owned())
+        .map(str::to_owned)
 }
 
 fn usage() -> String {
