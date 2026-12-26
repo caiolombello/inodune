@@ -1,11 +1,8 @@
 # Prontidão para release
 
-Estado em 25/12/2026. Esta matriz não certifica segurança nem substitui revisão independente. `PASS` vale só para o escopo descrito.
+Estado em 26/12/2026. Esta matriz não certifica segurança nem substitui revisão independente. `PASS` vale só para o escopo descrito.
 
-**Decisão pendente: como publicar a correção.** A 0.1.14 publicada pode ser encerrada por um JSON malicioso durante a análise ([RUSTSEC-2026-0650](https://rustsec.org/advisories/RUSTSEC-2026-0650.html)). Nada é apagado nesse caso. Há dois caminhos:
-
-- **Correção mínima (recomendada):** partir do `main` e levar só `serde_json` 1.0.157 e o teste de regressão. Não abre caminhos novos de exclusão.
-- **Todas as mudanças:** só depois da revisão humana da exclusão, ou com o risco aceito e registrado. Esta versão remove tipos de cache que a 0.1.14 não removia.
+**Próxima versão bloqueada pela revisão da exclusão.** Em 26/12/2026 o mantenedor decidiu publicar a correção de [RUSTSEC-2026-0650](https://rustsec.org/advisories/RUSTSEC-2026-0650.html) sozinha, na 0.1.15, sem mudar a exclusão. As demais mudanças removem tipos de cache que a 0.1.15 não remove. Elas só devem entrar no `main` e em uma versão depois da revisão humana da exclusão, ou com o risco aceito e registrado.
 
 ## Gates
 
@@ -13,8 +10,8 @@ Estado em 25/12/2026. Esta matriz não certifica segurança nem substitui revis�
 | --- | --- | --- |
 | Builds e testes locais | PASS | Ver o [checklist](implementation-checklist.md), incremento de 25/12/2026. Mutações só em fixtures temporárias |
 | Jornada nativa WebKitGTK/IPC | PASS em Xvfb | `native-automatic-e2e.py` no Fedora 45, WebKitGTK 2.54.5. Rodar isolada: sob carga, a conexão com o driver às vezes cai (ver checklist). Não valida GPU nem sessão real |
-| CI remoto | PASS no `main` (0.1.14) | As mudanças posteriores ainda não rodaram no CI |
-| Distribuições | PASS limitado | 0.1.14 publicada e pacotes de teste de 25/12/2026 instalados e abertos em Ubuntu 24.04.5 e Fedora 44, em Xvfb. Os arquivos finais da próxima versão precisam repetir |
+| CI remoto | PASS na 0.1.15 | O resultado das mudanças não lançadas está nos checks do pull request |
+| Distribuições | PASS limitado | 0.1.15 publicada e pacotes de teste de 25/12/2026 instalados e abertos em Ubuntu 24.04.5 e Fedora 44, em Xvfb. Os arquivos finais da próxima versão precisam repetir |
 | Instalar, atualizar e remover sem root | PASS local e no CI | `test-user-lifecycle.py`, em prefixos temporários |
 | **Segurança da exclusão** | **ABERTO** | Revisão humana independente de política, plano, captura, journal e recuperação. Os detectores do [ADR 0004](adr/0004-detector-registry.md) aumentaram o que precisa ser revisado |
 | Wayland, GNOME e KDE reais | ABERTO | Jornada interativa com o pacote final |

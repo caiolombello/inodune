@@ -91,12 +91,12 @@ Quatro commits sobre `chore(release): 0.1.13` (modelo, interface, harness nativo
 - [x] Registro único de detectores ([ADR 0004](adr/0004-detector-registry.md)) e novos caches de ferramentas; `uv.cache` só como inventário.
 - [x] Lixeira: arquivo solto removível, itens nunca pré-marcados e plano com destino Lixeira sem beco sem saída.
 - [x] Limite de registro conferido antes de começar; histórico cheio avisado antes.
-- [x] RUSTSEC-2026-0650 corrigido, com teste de regressão.
+- [x] RUSTSEC-2026-0650 corrigido, com teste de regressão. Publicado antes, na 0.1.15.
 - [x] Textos do backend e desinstalação em inglês; teste de cobertura das traduções.
 - [x] Verificação local, sempre com fixtures: fmt e clippy limpos; 270 testes Rust e 13 do desktop, sem falhas, 3 ignorados; typecheck, lint, formatação e 61 unitários do frontend; 98 E2E em Chromium e WebKit; ciclo de instalação; auditorias sem vulnerabilidade; jornada nativa em Xvfb.
 - [x] Instabilidade conhecida: a jornada nativa passou em todas as execuções isoladas, mas com dez cópias em paralelo 5 de 50 perderam a conexão, e uma falhou ao lado do Playwright. Nas cinco, app e driver continuavam vivos e a sessão respondeu em seguida; o log do proxy registra "connection reset". Indica o `tauri-driver`, não o app, mas não houve comparação com o `main`. Rodar isolada.
 - [x] DEB, RPM, tarball, SBOMs e checksums gerados e validados. Instalados e abertos em contêineres Ubuntu 24.04.5 e Fedora 44, em Xvfb e sem rede. São pacotes de teste, ainda com o número 0.1.14, e não devem ser distribuídos.
-- [ ] Não executado: CI remoto destas mudanças.
+- [ ] CI remoto destas mudanças: ver os checks do pull request.
 - [ ] Não implementado: inovações P1 e P2 ([lista](innovation-backlog.md)).
 - [x] Harnesses nativos das fases 1 a 4 (`native-e2e`, `native-cleanup-e2e`, `native-reviewed-e2e`, `native-polish-e2e`) removidos por decisão do mantenedor: não funcionavam desde que o onboarding obrigatório saiu. As evidências daquelas fases continuam citando os scripts, que estão no histórico do Git.
 - [ ] Gates externos continuam abertos: revisão humana da exclusão, participantes, leitor de tela, sessão real em GNOME/KDE/Wayland e assinatura.
