@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.15
+
+Correção de segurança. Só dependências mudaram: interface, análise e protocolo de limpeza são os da
+0.1.14.
+
+### Segurança
+
+- **Encerramento por JSON malicioso (afeta a 0.1.14):** um arquivo JSON de cerca de 9 KB, lido na
+  análise, esgotava a pilha e encerrava o app. Nada era apagado. Corrigido com `serde_json` 1.0.157
+  ([RUSTSEC-2026-0650](https://rustsec.org/advisories/RUSTSEC-2026-0650.html)), com teste de
+  regressão.
+- **Outras dependências com aviso de segurança:** `url` 2.5.9 (RUSTSEC-2026-0592) e `cookie` 0.18.4
+  (RUSTSEC-2026-0594). Não foi demonstrado um caminho do app até essas duas falhas.
+
 ## 0.1.14
 
 Polimento visual e de UX, com revisão independente (GPT-6.1 Terra no visual, GPT-6.1 Sol no
