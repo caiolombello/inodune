@@ -13,8 +13,8 @@ O Inodune encontra caches e artefatos recriáveis no Linux, explica cada um e s�
 Os pacotes x86_64 (DEB, RPM e tarball) estão em [Releases](https://github.com/caiolombello/inodune/releases), com `SHA256SUMS`. O checksum detecta download corrompido, mas não prova a origem.
 
 ```sh
-sudo apt install ./Inodune_0.1.14_amd64.deb        # Debian/Ubuntu
-sudo dnf install ./Inodune-0.1.14-1.x86_64.rpm     # Fedora
+sudo apt install ./Inodune_0.1.15_amd64.deb        # Debian/Ubuntu
+sudo dnf install ./Inodune-0.1.15-1.x86_64.rpm     # Fedora
 ```
 
 A instalação sem root usa o tarball e o `install-user.py`. Requisitos, remoção e recuperação estão em [pacotes Linux](docs/packaging-linux.md).
