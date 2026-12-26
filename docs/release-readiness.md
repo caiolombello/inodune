@@ -10,8 +10,8 @@ Estado em 26/12/2026. Esta matriz não certifica segurança nem substitui revis�
 | --- | --- | --- |
 | Builds e testes locais | PASS | Ver o [checklist](implementation-checklist.md), incremento de 25/12/2026. Mutações só em fixtures temporárias |
 | Jornada nativa WebKitGTK/IPC | PASS em Xvfb | `native-automatic-e2e.py` no Fedora 45, WebKitGTK 2.54.5. Rodar isolada: sob carga, a conexão com o driver às vezes cai (ver checklist). Não valida GPU nem sessão real |
-| CI remoto | PASS na 0.1.15 | Na 0.1.16, os checks do [pull request 18](https://github.com/caiolombello/inodune/pull/18) e do `main` precisam passar antes da tag |
-| Distribuições | PASS limitado | 0.1.15 publicada e pacotes de teste de 25/12/2026 instalados e abertos em Ubuntu 24.04.5 e Fedora 44, em Xvfb. A release 0.1.16 só sai do rascunho depois de repetir isso com os arquivos finais |
+| CI remoto | PASS na 0.1.16 | Checks do [pull request 18](https://github.com/caiolombello/inodune/pull/18) e do `main` passaram antes da tag |
+| Distribuições | PASS limitado | Arquivos finais da 0.1.16 instalados e abertos em Ubuntu 24.04 e Fedora 44, em Xvfb, antes de a release sair do rascunho |
 | Instalar, atualizar e remover sem root | PASS local e no CI | `test-user-lifecycle.py`, em prefixos temporários |
 | **Segurança da exclusão** | **ABERTO** | Falta a revisão humana independente de política, plano, captura, journal e recuperação. Os detectores do [ADR 0004](adr/0004-detector-registry.md) aumentaram o que precisa ser revisado. A 0.1.16 teve só revisão por IA, e o mantenedor aceitou o risco |
 | Wayland, GNOME e KDE reais | ABERTO | Jornada interativa com o pacote final |

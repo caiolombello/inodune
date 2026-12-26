@@ -24,3 +24,31 @@ Repetir auditoria antes de qualquer publicação, revisar novos avisos e acompan
 | RUSTSEC-2024-0429, `glib` 0.18.5 | Aberto. A correção exige `glib` 0.20, incompatível com `gtk ^0.18`. |
 
 As dependências npm foram resolvidas só com versões publicadas até 18/12/2026, para não adotar pacotes com menos de uma semana.
+
+## Atualização de 26/12/2026, depois da 0.1.16
+
+Vale para o `main` e só chega aos usuários na próxima versão.
+
+| Dependência | De | Para | Uso |
+| --- | --- | --- | --- |
+| `sha2` | 0.10.9 | 0.11.3 | Impressões digitais do plano de limpeza e provas do Terraform |
+| `getrandom` | 0.3.4 | 0.4.4 | Identificadores de planos e registros |
+| `base64` | 0.22.1 | 0.23.1 | Leitura das provas do Terraform |
+| `libloading` | 0.7.4 | 0.9.1 | Abertura da `libflatpak` do sistema |
+| `@lucide/svelte` | 1.66.0 | 1.94.0 | Ícones |
+| `@tanstack/svelte-virtual` | 3.13.50 | 3.14.4 | Lista longa |
+| `svelte-check` | 4.7.7 | 4.8.1 | Só desenvolvimento |
+| `actions/checkout` | 4.2.2 | 7.0.1 | CI e pacotes |
+| `actions/setup-node` | 4.4.0 | 7.2.0 | CI e pacotes |
+
+Nenhuma linha de código do app mudou. `sha2` e `getrandom` participam da exclusão, então a revisão humana pendente deve considerar as versões novas. O `Cargo.lock` ganhou `libloading` 0.9.1 e, por causa do `sha2`, sete pacotes, todos MIT ou Apache-2.0; a versão 0.10.9 do `sha2` continua lá pelo Tauri.
+
+`cargo audit`: zero vulnerabilidades e os mesmos três avisos de 25/12/2026. `npm audit`: zero, incluindo desenvolvimento; `npm audit signatures` sem falha. As versões npm têm pelo menos uma semana de publicação.
+
+Ficaram de fora, com regra no `dependabot.yml` para não voltarem toda semana:
+
+- **`glib` e `gio`:** presos em 0.18 pelo GTK 3 do Tauri. O aviso RUSTSEC-2024-0429 continua aberto, e a regra não o esconde no GitHub.
+- **TypeScript 7:** o `typescript-eslint` 8.77.0 aceita só versões abaixo de 6.1.
+- **`@types/node` 26:** o projeto roda em Node 24, e os tipos precisam acompanhar.
+
+Remover cada regra quando o motivo deixar de valer.

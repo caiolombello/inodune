@@ -46,7 +46,7 @@ Exportação interrompida pode deixar `.inodune-pending-*` privado para inspeç�
 - [rustix 1.1.6 renameat_with](https://docs.rs/rustix/1.1.6/rustix/fs/fn.renameat_with.html), [openat2 Linux](https://man7.org/linux/man-pages/man2/openat2.2.html), [renameat2 Linux](https://man7.org/linux/man-pages/man2/rename.2.html).
 - [Freedesktop Trash 1.0](https://specifications.freedesktop.org/trash/latest/), seções 5–6; permissões privadas são uma decisão adicional do Inodune.
 - [Tauri dialog](https://v2.tauri.app/plugin/dialog/), API Rust instalada `tauri-plugin-dialog 2.8.4`, `blocking_show`, `OkCancel`; diálogo não concede paths vindos da interface.
-- [getrandom 0.3.4](https://docs.rs/getrandom/0.3.4/getrandom/fn.fill.html), [sha2 0.10.9](https://docs.rs/sha2/0.10.9/sha2/), [chrono 0.4.45 Local](https://docs.rs/chrono/0.4.45/chrono/struct.Local.html).
+- [getrandom 0.4.4](https://docs.rs/getrandom/0.4.4/getrandom/fn.fill.html), [sha2 0.11.3](https://docs.rs/sha2/0.11.3/sha2/), [chrono 0.4.45 Local](https://docs.rs/chrono/0.4.45/chrono/struct.Local.html).
 
 
 ## Cobertura parcial de análise automática
