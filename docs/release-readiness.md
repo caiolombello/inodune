@@ -2,7 +2,9 @@
 
 Estado em 26/12/2026. Esta matriz não certifica segurança nem substitui revisão independente. `PASS` vale só para o escopo descrito.
 
-**A 0.1.16 sai sem revisão humana da exclusão, por decisão do mantenedor.** Ela remove tipos de cache que a 0.1.15 não removia. Em 26/12/2026 o mantenedor pediu que a própria IA que escreveu as mudanças revisasse o código e publicasse. Essa revisão não é humana nem independente, e o gate da exclusão continua aberto. O que foi encontrado está no [snapshot 0.1.16](#snapshot-0116--26122026).
+**A 0.1.17 sai sem revisão humana da exclusão, como a 0.1.16.** Ela só atualiza dependências, mas `sha2` e `getrandom` participam da exclusão. O mantenedor pediu a publicação em 26/12/2026 com esse gate aberto; ver o [snapshot 0.1.17](#snapshot-0117--26122026).
+
+**A 0.1.16 saiu sem revisão humana da exclusão, por decisão do mantenedor.** Ela remove tipos de cache que a 0.1.15 não removia. Em 26/12/2026 o mantenedor pediu que a própria IA que escreveu as mudanças revisasse o código e publicasse. Essa revisão não é humana nem independente, e o gate da exclusão continua aberto. O que foi encontrado está no [snapshot 0.1.16](#snapshot-0116--26122026).
 
 ## Gates
 
@@ -77,6 +79,17 @@ Correção de segurança a partir do `main`. Mudaram só versões no `Cargo.lock
 | Testes locais | PASS: fmt, clippy, 260 testes Rust com os do desktop (3 ignorados), typecheck, lint, format, 50 unitários, build do frontend, 90 E2E em Chromium e WebKit, metadados de pacote e ciclo de instalação em prefixo temporário. |
 | Dependências do app | `cargo audit` com a base de 24/12/2026: 0 vulnerabilidades e 3 avisos (`chrono` e `proc-macro-error` sem manutenção, `glib` 0.18.5 unsound). `npm audit --omit=dev`: 0. As ferramentas de desenvolvimento ainda têm avisos no npm, que não vão no pacote. |
 | Assinatura, participantes, Wayland/GNOME/KDE, leitor de tela, revisão humana da exclusão | ABERTOS, sem mudança. A publicação sem esses gates foi decidida pelo mantenedor, porque a correção não altera a exclusão. |
+
+## Snapshot 0.1.17 — 26/12/2026
+
+Só dependências, as listadas na [auditoria](evidence/f4/dependency-audit.md), e a versão do app. Nenhuma linha da análise, da interface ou da exclusão mudou desde a 0.1.16.
+
+| Gate | Estado neste snapshot |
+| --- | --- |
+| Testes locais | PASS com as dependências novas, antes da troca de versão: fmt, clippy, 273 testes Rust e 13 do desktop (3 ignorados), typecheck, lint, format, 61 testes de unidade, build do frontend, 98 E2E em Chromium e WebKit, ciclo de instalação do usuário e jornada nativa em Xvfb, só com fixtures temporárias. |
+| Dependências do app | Consulta repetida em 26/12/2026 para esta versão. `cargo audit` com a base de 24/12: 0 vulnerabilidades e os mesmos 3 avisos (`chrono`, `proc-macro-error` e `glib` 0.18.5). `npm audit`: 0, incluindo desenvolvimento. O crates.io ainda não tem `glib` 0.18.6, e a cadeia continua `tauri 2.12.5 → gtk 0.18.2 → glib 0.18.5`. |
+| Distribuições | PENDENTE no momento do commit da versão. Os arquivos finais precisam instalar e abrir em Ubuntu 24.04 e Fedora 44 antes de a release sair do rascunho. |
+| Revisão humana da exclusão, participantes, Wayland/GNOME/KDE, leitor de tela e zoom de 200%, assinatura | ABERTOS, sem mudança. |
 
 ## Snapshot 0.1.16 — 26/12/2026
 

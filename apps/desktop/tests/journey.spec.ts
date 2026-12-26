@@ -264,6 +264,16 @@ test('project drill-down, keyboard focus and local-only renderer', async ({
   await page
     .getByRole('button', { name: 'Por que apareceu: Cache Python' })
     .click();
+  // The drawer fades in. Measure its final colours, not a frame of the fade.
+  await page
+    .getByRole('dialog')
+    .evaluate((dialog) =>
+      Promise.allSettled(
+        dialog
+          .getAnimations({ subtree: true })
+          .map((animation) => animation.finished),
+      ),
+    );
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   await page.keyboard.press('Escape');
   expect(remote).toEqual([]);

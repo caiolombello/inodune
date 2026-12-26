@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.17
+
+Atualização de dependências. Nenhuma linha de código do app mudou desde a 0.1.16: análise, regras e
+protocolo de limpeza são os mesmos.
+
+### Alterado
+
+- **Bibliotecas usadas na limpeza:** `sha2` 0.11.3 (impressões digitais do plano) e `getrandom` 0.4.4
+  (identificadores de planos e registros). O código de exclusão continua **sem revisão humana**; ver
+  [prontidão para release](docs/release-readiness.md).
+- **Outras bibliotecas:** `base64` 0.23.1, `libloading` 0.9.1, ícones Lucide 1.94.0 e lista virtual
+  3.14.4. Detalhes na [auditoria de dependências](docs/evidence/f4/dependency-audit.md).
+
 ## 0.1.16
 
 Mais caches reconhecidos, com remoção revisada item a item. O código de exclusão desta versão foi

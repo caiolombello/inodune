@@ -27,7 +27,7 @@ As dependências npm foram resolvidas só com versões publicadas até 18/12/202
 
 ## Atualização de 26/12/2026, depois da 0.1.16
 
-Vale para o `main` e só chega aos usuários na próxima versão.
+Chega aos usuários na 0.1.17.
 
 | Dependência | De | Para | Uso |
 | --- | --- | --- | --- |
