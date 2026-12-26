@@ -413,6 +413,12 @@ export const backendEn: Record<string, string> = {
   'Cancelado antes do item': 'Canceled before this item',
   'A entrada da Lixeira não ficou vazia; o .trashinfo foi mantido.':
     'The Trash entry did not end up empty; its .trashinfo was kept.',
+  'A marca de instalação completa não saiu; o restante da entrada foi mantido.':
+    'The completion marker could not be removed; the rest of the entry was kept.',
+  'A análise abriu este cache por dentro ou por um link.':
+    'The analysis opened this cache from inside or through a link.',
+  'Se ele estiver no local padrão, analise uma pasta acima dele para poder limpar.':
+    'If it is in the default location, analyze a folder above it to be able to clean it.',
   'Journal indisponível; operação não iniciada: {e}':
     'Journal unavailable; operation not started: {e}',
   'Cancelado antes desta operação': 'Canceled before this operation',

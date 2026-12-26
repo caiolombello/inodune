@@ -482,17 +482,16 @@ impl Bases {
     fn at(&self, path: &Path) -> Option<&'static Location> {
         self.find(path, |_, found| found == Match::Exact)
     }
-    fn inside_inventory(&self, path: &Path) -> Option<&'static Location> {
-        self.find(path, |location, found| {
-            location.inventory_only() && found != Match::No
-        })
+    /// The known location that is this folder or contains it.
+    fn around(&self, path: &Path) -> Option<&'static Location> {
+        self.find(path, |_, found| found != Match::No)
     }
 }
 
 /// The locations of one scan. A scan never goes through links, so a cache
 /// moved to another disk behind a link (`~/.cache`, `~/go`…) is met by its real
-/// path. The inventory-only ones are recognised there too: missing one would
-/// hand its content to the generic rules. A cleanable one is simply not offered.
+/// path, where it has to be recognised too: missing it would hand its content
+/// to the rules for projects. Browser caches (`*`) hold nothing those rules match.
 pub(crate) struct KnownLocations {
     bases: Bases,
     moved: Vec<(PathBuf, &'static Location)>,
@@ -501,7 +500,7 @@ impl KnownLocations {
     pub fn new(bases: Bases) -> Self {
         let moved = LOCATIONS
             .iter()
-            .filter(|l| l.inventory_only())
+            .filter(|l| !l.path.contains('*'))
             .filter_map(|location| {
                 let path = bases.base(location.base)?.join(location.path);
                 let real = std::fs::canonicalize(&path).ok()?;
@@ -513,24 +512,20 @@ impl KnownLocations {
     pub fn home(&self) -> Option<&Path> {
         self.bases.home.as_deref()
     }
-    /// The known location that is exactly this folder.
+    /// The known location that is exactly this folder, by its documented path.
     pub fn at(&self, path: &Path) -> Option<&'static Location> {
-        self.bases
-            .at(path)
-            .or_else(|| self.moved(|real| path == real))
+        self.bases.at(path)
     }
-    /// The inventory-only location that is this folder or contains it: a root
-    /// chosen inside one cannot make its content cleanable.
-    pub fn inside_inventory(&self, path: &Path) -> Option<&'static Location> {
-        self.bases
-            .inside_inventory(path)
-            .or_else(|| self.moved(|real| path.starts_with(real)))
-    }
-    fn moved(&self, accept: impl Fn(&Path) -> bool) -> Option<&'static Location> {
-        self.moved
-            .iter()
-            .find(|(real, _)| accept(real))
-            .map(|(_, location)| *location)
+    /// The known location that this folder belongs to, by any path. Used where
+    /// `at` does not apply: a scan that starts at or inside a cache, or meets it
+    /// behind a link, only lists it.
+    pub fn around(&self, path: &Path) -> Option<&'static Location> {
+        self.bases.around(path).or_else(|| {
+            self.moved
+                .iter()
+                .find(|(real, _)| path.starts_with(real))
+                .map(|(_, location)| *location)
+        })
     }
 }
 
@@ -601,9 +596,10 @@ mod tests {
         ] {
             assert_eq!(id(other), None, "{other}");
         }
-        let inside = |p: &str| bases.inside_inventory(Path::new(p)).map(|l| l.detector);
+        let inside = |p: &str| bases.around(Path::new(p)).map(|l| l.detector);
         assert_eq!(inside("/h/.cache/uv/simple"), Some("uv.cache"));
-        assert_eq!(inside("/h/.cache/go-build/00"), None);
+        assert_eq!(inside("/h/.cache/go-build/00"), Some("go.build-cache"));
+        assert_eq!(inside("/h/.cache"), None);
         assert_eq!(
             Bases::default()
                 .at(Path::new("/h/.cache/uv"))

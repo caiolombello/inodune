@@ -1395,23 +1395,46 @@ impl<F: FnMut(ScanProgress)> Walker<'_, F> {
         project: &str,
         location: &Location,
     ) {
-        let inventory_only = location.inventory_only();
-        let policy = CandidatePolicy {
-            detector: location.detector,
-            title: location.title,
-            category: location.category,
-            risk: if inventory_only {
-                Risk::Protected
-            } else {
-                Risk::Review
-            },
-            reason: location.reason,
-        };
-        if inventory_only {
-            self.inventory(root, rel, project, policy);
-        } else {
-            self.candidate(root, rel, project, policy);
+        if location.inventory_only() {
+            return self.listed_location(root, rel, project, location);
         }
+        self.candidate(
+            root,
+            rel,
+            project,
+            CandidatePolicy {
+                detector: location.detector,
+                title: location.title,
+                category: location.category,
+                risk: Risk::Review,
+                reason: location.reason,
+            },
+        );
+    }
+    /// A known cache that is shown with its size and no removal path.
+    fn listed_location(
+        &mut self,
+        root: &ApprovedRoot,
+        rel: &Path,
+        project: &str,
+        location: &Location,
+    ) {
+        self.inventory(
+            root,
+            rel,
+            project,
+            CandidatePolicy {
+                detector: location.detector,
+                title: location.title,
+                category: location.category,
+                risk: Risk::Protected,
+                reason: if location.inventory_only() {
+                    location.reason
+                } else {
+                    "A análise abriu este cache por dentro ou por um link. Só o tamanho é mostrado. Se ele estiver no local padrão, analise uma pasta acima dele para poder limpar."
+                },
+            },
+        );
     }
     fn build_subsets(
         &mut self,
@@ -2083,10 +2106,10 @@ impl<F: FnMut(ScanProgress)> Walker<'_, F> {
             .unwrap_or_default()
             .to_string_lossy()
             .into_owned();
-        // A root chosen inside a cache that only its tool may change does not
-        // turn its content into cleanable items.
-        if let Some(location) = self.bases.inside_inventory(root.path()) {
-            self.known_location(root, Path::new("."), &project, location);
+        // A root chosen inside a known cache does not turn its content into
+        // items of a project.
+        if let Some(location) = self.bases.around(root.path()) {
+            self.listed_location(root, Path::new("."), &project, location);
             return;
         }
         let mut pending = vec![(PathBuf::from("."), 0usize, project)];
@@ -2190,8 +2213,13 @@ impl<F: FnMut(ScanProgress)> Walker<'_, F> {
                     self.scan_trash(root, &path);
                     continue;
                 }
-                if let Some(location) = self.bases.at(&tidy_path(&root.path.join(&path))) {
+                let full = tidy_path(&root.path.join(&path));
+                if let Some(location) = self.bases.at(&full) {
                     self.known_location(root, &path, "Cache do usuário", location);
+                    continue;
+                }
+                if let Some(location) = self.bases.around(&full) {
+                    self.listed_location(root, &path, "Cache do usuário", location);
                     continue;
                 }
                 if n == "node_modules" {

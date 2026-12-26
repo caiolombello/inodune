@@ -376,3 +376,41 @@ fn pyc() -> Vec<u8> {
     pyc[16] = b'c';
     pyc
 }
+
+/// Yarn, Cargo and Playwright trust a marker inside each entry. When their
+/// cache is met by another path, or only a part of it is scanned, the rules for
+/// projects must not take pieces of an entry.
+#[test]
+fn project_rules_never_apply_inside_a_known_cache() {
+    let fill = |home: &Home, base: &str| {
+        let entry = format!("{base}/yarn/v6/npm-a-1/node_modules/a");
+        home.put(&format!("{entry}/.yarn-metadata.json"), "{}")
+            .put(&format!("{entry}/package.json"), "{}")
+            .put(&format!("{entry}/node_modules/b/index.js"), "b")
+            .put(&format!("{entry}/__pycache__/a.cpython-313.pyc"), pyc())
+            .put(&format!("{entry}/a.py"), "x");
+    };
+    let moved = Home::new();
+    fill(&moved, "disk");
+    std::os::unix::fs::symlink("disk", moved.path().join(".cache")).unwrap();
+    let usual = Home::new();
+    fill(&usual, ".cache");
+    for (home, root) in [
+        (&moved, ""),
+        (&moved, "disk"),
+        (&moved, "disk/yarn"),
+        (&moved, "disk/yarn/v6"),
+        (&usual, ".cache/yarn"),
+        (&usual, ".cache/yarn/v6"),
+    ] {
+        let snapshot = home.scan_from(root);
+        assert_eq!(
+            snapshot.candidates.len(),
+            1,
+            "{root}: {:#?}",
+            snapshot.candidates
+        );
+        listed_only(&snapshot, "yarn.cache");
+    }
+    reviewable(&usual.scan(), "yarn.cache");
+}
